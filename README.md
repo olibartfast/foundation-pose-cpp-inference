@@ -1,1 +1,149 @@
 # foundation-pose-cpp-inference
+
+C++ inference engine for [FoundationPose](https://github.com/NVlabs/FoundationPose) — a model-based 6DoF object pose estimation system from NVlabs.
+
+Given an RGB-D frame, an object mask, a 3D mesh of the object, and a camera intrinsic matrix **K**, it outputs a 4×4 pose matrix (object-in-camera). No Python runtime dependency at inference time.
+
+---
+
+## Prerequisites
+
+| Dependency | Notes |
+|---|---|
+| CMake ≥ 3.18 | |
+| C++20 compiler | GCC 12+ or Clang 16+ |
+| OpenCV | `sudo apt-get install libopencv-dev` |
+| EGL (headless OpenGL) | `sudo apt-get install libegl1-mesa-dev` |
+| CUDA toolkit | Required for TensorRT backend only |
+
+Backend SDKs (ONNX Runtime 1.21.0, TensorRT 10.13.3.9) and third-party libraries (Eigen 3.4.0, Assimp 5.3.1, GoogleTest 1.12.1) are **auto-downloaded** by CMake on first configure — no manual install required.
+
+If Assimp is already installed system-wide (`libassimp-dev`) it will be used directly; otherwise it is fetched and built as a static library.
+
+---
+
+## Exporting models to ONNX
+
+The two pretrained FoundationPose checkpoints must be exported from PyTorch before use:
+
+```python
+# RefineNet  (weights/2023-10-28-18-33-37/model_best.pth)
+torch.onnx.export(
+    refiner, (A, B), "refiner.onnx",
+    input_names=["A", "B"],
+    output_names=["trans", "rot"],
+    dynamic_axes={"A": {0: "B"}, "B": {0: "B"}},
+)
+
+# ScoreNet  (weights/2024-01-11-20-02-45/model_best.pth)
+torch.onnx.export(
+    scorer, (A, B), "scorer.onnx",
+    input_names=["A", "B"],
+    output_names=["score_logit"],
+    dynamic_axes={"A": {0: "B"}, "B": {0: "B"}},
+)
+```
+
+Both networks share the same input layout: `A` and `B` are `(B, 4, 160, 160)` float32 tensors — RGB (normalised 0–1) plus a normalised Z channel from the XYZ map.
+
+---
+
+## Build
+
+```bash
+# Default: ONNX Runtime backend, Release
+cmake --preset default && cmake --build build
+
+# TensorRT backend
+cmake -B build -DUSE_ONNX_RUNTIME=OFF -DUSE_TENSORRT=ON && cmake --build build
+
+# Debug with AddressSanitizer + UBSan
+cmake --preset debug-sanitizers && cmake --build build-san
+```
+
+Optional CMake flags:
+
+| Flag | Default | Description |
+|---|---|---|
+| `-DWERROR=ON` | OFF | Treat warnings as errors |
+| `-DSANITIZERS=ON` | OFF | Enable ASan + UBSan |
+| `-DBENCHMARKS=ON` | OFF | Build Google Benchmark targets |
+
+---
+
+## Inference pipeline
+
+### Two-phase operation
+
+**`register()`** — first frame:
+1. Sample ~240 rotation hypotheses from an icosphere grid (40 viewpoints × 6 in-plane rotations).
+2. Estimate initial translation by back-projecting the depth centroid of the object mask using **K**.
+3. Assign that translation to all rotation hypotheses → pose batch `(N, 4, 4)`.
+4. Run **RefineNet** (5 iterations) on the full batch.
+5. Run **ScoreNet** on the refined batch; return the highest-scoring pose.
+
+**`track_one()`** — every subsequent frame:
+1. Start from the previous frame's pose (single hypothesis).
+2. Run **RefineNet** (2 iterations).
+3. Return the updated 4×4 pose.
+
+### Neural networks
+
+| Model | Inputs | Outputs |
+|---|---|---|
+| **RefineNet** | `A (B,4,160,160)`, `B (B,4,160,160)` | `trans (B,3)`, `rot (B,3)` |
+| **ScoreNet** | `A (B,4,160,160)`, `B (B,4,160,160)` | `score_logit (B,)` |
+
+- `A` = rendered view of the mesh at the candidate pose.
+- `B` = observed camera crop around the projected pose.
+- The refiner output is applied as an egocentric delta: `new_pose = delta_pose @ old_pose`.
+
+### Rendering
+
+Offscreen OpenGL rendering via **EGL** (no display required, headless-safe). Renders are batched at 512 poses per call and produce an RGB image and an XYZ map for each candidate pose. Both rendered and observed patches are warped to 160×160 using a perspective crop transform computed from the projected 3D bounding box.
+
+### Depth preprocessing
+
+Raw depth is eroded (radius 2) then bilateral-filtered (radius 2) before any pose estimation step.
+
+---
+
+## Architecture
+
+Strategy Pattern for backend abstraction:
+
+```
+InferenceBackend  (abstract, foundationpose::backend)
+├── OnnxRuntimeBackend   src/backends/onnx_runtime_backend.*
+└── TensorRtBackend      src/backends/tensorrt_backend.*
+```
+
+`FoundationPoseEstimator` owns one **RefineNet** instance and one **ScoreNet** instance, each wrapping an `InferenceBackend`. Its test-friendly constructor accepts `std::unique_ptr<InferenceBackend>` for each model to enable mocking without touching the filesystem.
+
+---
+
+## Test
+
+```bash
+# All tests
+cmake --build build --target run_tests
+
+# Via CTest
+cd build && ctest --output-on-failure
+
+# Single test
+./build/unit_tests --gtest_filter=Suite.Case
+./build/integration_tests --gtest_filter=Suite.Case
+```
+
+Tests live in `tests/unit/`, `tests/integration/`, and `tests/benchmark/`.
+
+---
+
+## Lint / Format
+
+```bash
+clang-format -i src/**/*.cpp src/**/*.hpp
+clang-tidy src/*.cpp -- -std=c++20
+pre-commit run --all-files   # clang-format + cppcheck
+```

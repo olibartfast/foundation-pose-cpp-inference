@@ -1,0 +1,13 @@
+build/
+build-san/
+build-trt/
+*.o
+*.a
+*.so
+*.onnx
+*.engine
+data/*.png
+data/*.jpg
+data/*.ply
+data/*.obj
+weights/

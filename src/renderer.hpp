@@ -1,0 +1,71 @@
+#pragma once
+
+#include "mesh.hpp"
+
+#include <Eigen/Core>
+#include <opencv2/opencv.hpp>
+
+#include <vector>
+
+namespace foundationpose {
+
+/**
+ * OpenGL offscreen renderer using EGL (no display required).
+ *
+ * Renders the mesh at a batch of candidate poses and returns per-pose:
+ *   - rgb_renders:  one (H, W, 3) CV_8UC3 image per pose
+ *   - xyz_renders:  one (H, W, 3) CV_32FC3 XYZ-map per pose
+ */
+class Renderer {
+  public:
+    Renderer(int width, int height);
+    ~Renderer();
+
+    Renderer(const Renderer &) = delete;
+    Renderer &operator=(const Renderer &) = delete;
+    Renderer(Renderer &&) = delete;
+    Renderer &operator=(Renderer &&) = delete;
+
+    /** Upload mesh to GPU buffers. Call once after loading the mesh. */
+    void upload_mesh(const Mesh &mesh);
+
+    /**
+     * Render the mesh at each pose.
+     *
+     * @param poses     Candidate poses (object-in-camera), 4×4 column-major float.
+     * @param K         Camera intrinsics.
+     * @param rgb_out   Filled with B RGB images  (H, W, 3) CV_8UC3.
+     * @param xyz_out   Filled with B XYZ maps    (H, W, 3) CV_32FC3.
+     */
+    void render_batch(const std::vector<Eigen::Matrix4f> &poses,
+                      const std::array<float, 9> &K,
+                      std::vector<cv::Mat> &rgb_out,
+                      std::vector<cv::Mat> &xyz_out);
+
+  private:
+    void init_egl();
+    void init_gl();
+    void destroy();
+
+    int width_;
+    int height_;
+
+    // EGL handles (stored as void* to avoid including EGL headers in this header)
+    void *egl_display_{nullptr};
+    void *egl_context_{nullptr};
+    void *egl_surface_{nullptr};
+
+    // OpenGL object IDs
+    unsigned int fbo_{0};
+    unsigned int rbo_color_{0};
+    unsigned int rbo_depth_{0};
+    unsigned int vao_{0};
+    unsigned int vbo_pos_{0};
+    unsigned int vbo_norm_{0};
+    unsigned int ibo_{0};
+    unsigned int shader_program_{0};
+
+    int n_indices_{0};
+};
+
+} // namespace foundationpose
