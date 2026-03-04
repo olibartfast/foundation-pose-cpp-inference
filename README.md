@@ -176,3 +176,6 @@ clang-format -i src/**/*.cpp src/**/*.hpp
 clang-tidy src/*.cpp -- -std=c++20
 pre-commit run --all-files   # clang-format + cppcheck
 ```
+
+### Resources
+* https://bop.felk.cvut.cz/leaderboards/pose-estimation-unseen-bop23/core-datasets/
