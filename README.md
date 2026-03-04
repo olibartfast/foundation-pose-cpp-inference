@@ -48,6 +48,35 @@ Both networks share the same input layout: `A` and `B` are `(B, 4, 160, 160)` fl
 
 ---
 
+## Deployment & Model Export
+
+The FoundationPose pretrained checkpoints must be exported from PyTorch to ONNX format before they can be used with this C++ engine.
+
+### 1. Download Checkpoints
+You can download the official pretrained weights using `wget`:
+
+```bash
+mkdir -p weights/refiner weights/scorer
+# RefineNet (2023-10-28)
+wget -O weights/refiner/model_best.pth https://huggingface.co/ffurfaro/foundationpose-weights/resolve/main/2023-10-28-18-33-37/model_best.pth
+# ScoreNet (2024-01-11)
+wget -O weights/scorer/model_best.pth https://huggingface.co/ffurfaro/foundationpose-weights/resolve/main/2024-01-11-20-02-45/model_best.pth
+```
+
+### 2. Export to ONNX
+A template script is provided in `deploy/export_onnx.py`. Copy this script into your **original FoundationPose repository** (to access the model definitions) and run:
+
+```bash
+# In the FoundationPose repo:
+python export_onnx.py \
+  --refiner_weights /path/to/weights/refiner/model_best.pth \
+  --scorer_weights /path/to/weights/scorer/model_best.pth
+```
+
+Finally, move the generated `.onnx` files to your `data/` directory or update your runtime arguments.
+
+---
+
 ## Build
 
 ```bash
