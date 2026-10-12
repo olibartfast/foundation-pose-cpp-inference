@@ -3,7 +3,9 @@
 #include <opencv2/opencv.hpp>
 
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 static void print_usage(const char *prog)

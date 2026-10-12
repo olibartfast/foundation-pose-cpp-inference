@@ -2,6 +2,9 @@
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
+#include <opencv2/opencv.hpp>
+
+#include <array>
 #include <vector>
 
 namespace foundationpose {

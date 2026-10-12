@@ -6,7 +6,7 @@ namespace foundationpose {
 PoseScorer::PoseScorer(const std::filesystem::path &model_path, const ScorerConfig &cfg)
     : backend_(backend::create_backend()), cfg_(cfg)
 {
-    backend_->initialize(model_path, {1, 4, cfg_.input_height, cfg_.input_width});
+    backend_->initialize(model_path, {1, 6, cfg_.input_height, cfg_.input_width});
 }
 
 PoseScorer::PoseScorer(std::unique_ptr<backend::InferenceBackend> backend,
@@ -27,7 +27,8 @@ std::vector<float> PoseScorer::score(const std::vector<Eigen::Matrix4f> &poses, 
     // Build observed xyz map from depth
     const cv::Mat xyz_map = depth2xyzmap(depth, K);
 
-    // Render mesh at all poses
+    // Render mesh at all poses (at input frame resolution)
+    renderer.ensure_size(rgb.cols, rgb.rows);
     std::vector<cv::Mat> rgb_renders;
     std::vector<cv::Mat> xyz_renders;
     renderer.render_batch(poses, K, rgb_renders, xyz_renders);
@@ -53,11 +54,18 @@ std::vector<float> PoseScorer::score(const std::vector<Eigen::Matrix4f> &poses, 
         xyz_rend_crops.push_back(std::move(rxyz));
     }
 
-    // Build tensors A (rendered) and B (observed)
-    auto tensor_A = build_input_tensor(rgb_rend_crops, xyz_rend_crops, mesh_diameter);
-    auto tensor_B = build_input_tensor(rgb_obs_crops, xyz_obs_crops, mesh_diameter);
+    // Build tensors A (rendered) and B (observed), 6 channels each
+    std::vector<Eigen::Vector3f> translations(static_cast<size_t>(B));
+    for (int b = 0; b < B; ++b) {
+        translations[static_cast<size_t>(b)] =
+            poses[static_cast<size_t>(b)].topRightCorner<3, 1>();
+    }
+    auto tensor_A = build_input_tensor(rgb_rend_crops, xyz_rend_crops, translations,
+                                       mesh_diameter, cfg_.normalize_xyz);
+    auto tensor_B = build_input_tensor(rgb_obs_crops, xyz_obs_crops, translations,
+                                       mesh_diameter, cfg_.normalize_xyz);
 
-    const std::vector<int64_t> shape{B, 4, H, W};
+    const std::vector<int64_t> shape{B, 6, H, W};
     backend_->run_inference(tensor_A, tensor_B, shape);
 
     // Read score_logit (B,)

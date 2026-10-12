@@ -5,9 +5,11 @@ build-trt/
 *.a
 *.so
 *.onnx
+*.trt
 *.engine
 data/*.png
 data/*.jpg
 data/*.ply
 data/*.obj
+!data/mesh.obj
 weights/

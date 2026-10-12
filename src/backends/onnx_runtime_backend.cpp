@@ -1,5 +1,7 @@
 #include "onnx_runtime_backend.hpp"
 
+#include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string>
 

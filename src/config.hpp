@@ -24,6 +24,7 @@ struct RefinerConfig : RendererConfig {
 };
 
 struct ScorerConfig : RendererConfig {
+    bool normalize_xyz{false};
     int iterations{1}; // scorer is single-pass
 };
 

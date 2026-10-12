@@ -5,6 +5,8 @@
 #include <gmock/gmock.h>
 #include <opencv2/opencv.hpp>
 
+#include <stdexcept>
+
 using namespace foundationpose;
 
 // --- depth2xyzmap ---
@@ -86,4 +88,48 @@ TEST(RotationGrid, PosesAreRigid)
         Eigen::Matrix3f R = p.topLeftCorner<3, 3>();
         EXPECT_TRUE((R * R.transpose()).isApprox(Eigen::Matrix3f::Identity(), 1e-4f));
     }
+}
+
+// --- build_input_tensor (6 channels: RGB + pose-relative XYZ) ---
+
+TEST(BuildInputTensor, SixChannelsWithPoseRelativeXYZ)
+{
+    // B=1, H=1, W=2; NCHW layout, channel stride = H*W = 2
+    cv::Mat rgb(1, 2, CV_8UC3);
+    rgb.at<cv::Vec3b>(0, 0) = {0, 128, 255}; // BGR -> R=1, G=128/255, B=0
+    rgb.at<cv::Vec3b>(0, 1) = {255, 0, 0};   // BGR -> R=0, G=0, B=1
+    cv::Mat xyz(1, 2, CV_32FC3);
+    xyz.at<cv::Vec3f>(0, 0) = {1.f, 2.f, 3.f};
+    xyz.at<cv::Vec3f>(0, 1) = {0.f, 0.f, 0.f};
+
+    const std::vector<Eigen::Vector3f> t{Eigen::Vector3f{0.5f, 1.f, 1.5f}};
+    auto ten = build_input_tensor({rgb}, {xyz}, t, 0.2f, false);
+    ASSERT_EQ(ten.size(), 12u);
+
+    // u=0
+    EXPECT_FLOAT_EQ(ten[0], 1.f);
+    EXPECT_FLOAT_EQ(ten[2], 128.f / 255.f);
+    EXPECT_FLOAT_EQ(ten[4], 0.f);
+    EXPECT_FLOAT_EQ(ten[6], 0.5f);
+    EXPECT_FLOAT_EQ(ten[8], 1.f);
+    EXPECT_FLOAT_EQ(ten[10], 1.5f);
+    // u=1
+    EXPECT_FLOAT_EQ(ten[1], 0.f);
+    EXPECT_FLOAT_EQ(ten[3], 0.f);
+    EXPECT_FLOAT_EQ(ten[5], 1.f);
+    EXPECT_FLOAT_EQ(ten[7], -0.5f);
+    EXPECT_FLOAT_EQ(ten[9], -1.f);
+    EXPECT_FLOAT_EQ(ten[11], -1.5f);
+}
+
+TEST(BuildInputTensor, RejectsSizeMismatch)
+{
+    cv::Mat rgb(1, 1, CV_8UC3, cv::Scalar(0, 0, 0));
+    cv::Mat xyz(1, 1, CV_32FC3, cv::Scalar(0, 0, 0));
+    EXPECT_THROW(build_input_tensor({}, {xyz}, {Eigen::Vector3f::Zero()}, 0.2f, false),
+                 std::invalid_argument);
+    EXPECT_THROW(
+        build_input_tensor({rgb}, {xyz},
+                           {Eigen::Vector3f::Zero(), Eigen::Vector3f::Zero()}, 0.2f, false),
+        std::invalid_argument);
 }

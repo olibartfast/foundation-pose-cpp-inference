@@ -30,6 +30,15 @@ class Renderer {
     void upload_mesh(const Mesh &mesh);
 
     /**
+     * Ensure the framebuffer matches the input frame size, recreating the
+     * colour/XYZ/depth attachments when it changes. Mesh GPU buffers are
+     * preserved. Must be called with the input frame size before
+     * render_batch so the projection (built from full-res K) agrees with
+     * the render target.
+     */
+    void ensure_size(int width, int height);
+
+    /**
      * Render the mesh at each pose.
      *
      * @param poses     Candidate poses (object-in-camera), 4×4 column-major float.
@@ -45,6 +54,7 @@ class Renderer {
   private:
     void init_egl();
     void init_gl();
+    void init_attachments(); // (re)create FBO attachments for width_/height_
     void destroy();
 
     int width_;
@@ -58,6 +68,7 @@ class Renderer {
     // OpenGL object IDs
     unsigned int fbo_{0};
     unsigned int rbo_color_{0};
+    unsigned int rbo_xyz_{0};
     unsigned int rbo_depth_{0};
     unsigned int vao_{0};
     unsigned int vbo_pos_{0};

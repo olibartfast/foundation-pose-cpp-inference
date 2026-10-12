@@ -44,7 +44,7 @@ torch.onnx.export(
 )
 ```
 
-Both networks share the same input layout: `A` and `B` are `(B, 4, 160, 160)` float32 tensors — RGB (normalised 0–1) plus a normalised Z channel from the XYZ map.
+Both networks share the same input layout: `A` and `B` are `(B, 6, 160, 160)` float32 tensors — RGB (normalised 0–1) plus the XYZ map translated by the candidate pose (`xyz - t`, metres, `normalize_xyz=False`).
 
 ---
 
@@ -120,8 +120,8 @@ Optional CMake flags:
 
 | Model | Inputs | Outputs |
 |---|---|---|
-| **RefineNet** | `A (B,4,160,160)`, `B (B,4,160,160)` | `trans (B,3)`, `rot (B,3)` |
-| **ScoreNet** | `A (B,4,160,160)`, `B (B,4,160,160)` | `score_logit (B,)` |
+| **RefineNet** | `A (B,6,160,160)`, `B (B,6,160,160)` | `trans (B,3)`, `rot (B,3)` |
+| **ScoreNet** | `A (B,6,160,160)`, `B (B,6,160,160)` | `score (B,)` |
 
 - `A` = rendered view of the mesh at the candidate pose.
 - `B` = observed camera crop around the projected pose.

@@ -2,6 +2,8 @@
 #include "processing_utils.hpp"
 #include "rotation_grid.hpp"
 
+#include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace foundationpose {
@@ -10,7 +12,7 @@ PoseRefiner::PoseRefiner(const std::filesystem::path &model_path, const RefinerC
     : backend_(backend::create_backend()), cfg_(cfg)
 {
     input_shape_ = backend_->initialize(model_path,
-                                        {1, 4, cfg_.input_height, cfg_.input_width});
+                                        {1, 6, cfg_.input_height, cfg_.input_width});
 }
 
 PoseRefiner::PoseRefiner(std::unique_ptr<backend::InferenceBackend> backend,
@@ -28,7 +30,8 @@ void PoseRefiner::refine(std::vector<Eigen::Matrix4f> &poses, const Mesh &mesh,
     const int W = cfg_.input_width;
 
     for (int iter = 0; iter < cfg_.iterations; ++iter) {
-        // 1. Render mesh at all candidate poses
+        // 1. Render mesh at all candidate poses (at input frame resolution)
+        renderer.ensure_size(rgb.cols, rgb.rows);
         std::vector<cv::Mat> rgb_renders;
         std::vector<cv::Mat> xyz_renders;
         renderer.render_batch(poses, K, rgb_renders, xyz_renders);
@@ -57,11 +60,18 @@ void PoseRefiner::refine(std::vector<Eigen::Matrix4f> &poses, const Mesh &mesh,
             xyz_rend_crops.push_back(std::move(rxyz));
         }
 
-        // 5. Build NCHW tensors A (rendered) and B (observed)
-        auto tensor_A = build_input_tensor(rgb_rend_crops, xyz_rend_crops, mesh_diameter);
-        auto tensor_B = build_input_tensor(rgb_obs_crops, xyz_obs_crops, mesh_diameter);
+        // 5. Build NCHW tensors A (rendered) and B (observed), 6 channels each
+        std::vector<Eigen::Vector3f> translations(static_cast<size_t>(B));
+        for (int b = 0; b < B; ++b) {
+            translations[static_cast<size_t>(b)] =
+                poses[static_cast<size_t>(b)].topRightCorner<3, 1>();
+        }
+        auto tensor_A = build_input_tensor(rgb_rend_crops, xyz_rend_crops, translations,
+                                           mesh_diameter, cfg_.normalize_xyz);
+        auto tensor_B = build_input_tensor(rgb_obs_crops, xyz_obs_crops, translations,
+                                           mesh_diameter, cfg_.normalize_xyz);
 
-        const std::vector<int64_t> shape{B, 4, H, W};
+        const std::vector<int64_t> shape{B, 6, H, W};
         backend_->run_inference(tensor_A, tensor_B, shape);
 
         // 6. Read trans (B,3) and rot (B,3 axis-angle) outputs
@@ -84,7 +94,7 @@ void PoseRefiner::refine(std::vector<Eigen::Matrix4f> &poses, const Mesh &mesh,
                 std::tanh(trans_data[static_cast<size_t>(b * 3 + 2)]) * tn,
             };
 
-            const float rn = cfg_.rot_normalizer * static_cast<float>(M_PI) / 180.f;
+            const float rn = cfg_.rot_normalizer * std::numbers::pi_v<float> / 180.f;
             Eigen::Vector3f axis_angle{
                 std::tanh(rot_data[static_cast<size_t>(b * 3 + 0)]) * rn,
                 std::tanh(rot_data[static_cast<size_t>(b * 3 + 1)]) * rn,

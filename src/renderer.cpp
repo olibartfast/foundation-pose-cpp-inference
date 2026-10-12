@@ -1,13 +1,20 @@
 #include "renderer.hpp"
 
+#define GL_GLEXT_PROTOTYPES 1
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
 
+#include <array>
 #include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#ifndef EGL_PLATFORM_SURFACELESS_EXT
+#define EGL_PLATFORM_SURFACELESS_EXT 0x31DB
+#endif
 
 // Minimal GLSL shaders ---------------------------------------------------------
 // Vertex shader: transforms vertices, outputs view-space position and normal.
@@ -168,15 +175,53 @@ Renderer::~Renderer()
 
 void Renderer::init_egl()
 {
-    EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (display == EGL_NO_DISPLAY) {
-        throw std::runtime_error("EGL: failed to get display");
+    // Headless-safe display acquisition: the default display fails on VMs
+    // whose DRI node cannot initialise (e.g. cloud GPU boxes without a
+    // modesetting driver). Fall back to the surfaceless platform, which only
+    // needs software rasterisation for our pbuffer target.
+    EGLDisplay display = EGL_NO_DISPLAY;
+
+    EGLDisplay default_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (default_display != EGL_NO_DISPLAY) {
+        EGLint major = 0;
+        EGLint minor = 0;
+        if (eglInitialize(default_display, &major, &minor) != EGL_FALSE) {
+            display = default_display;
+        }
     }
 
-    EGLint major = 0;
-    EGLint minor = 0;
-    if (eglInitialize(display, &major, &minor) == EGL_FALSE) {
-        throw std::runtime_error("EGL: failed to initialise");
+    if (display == EGL_NO_DISPLAY) {
+        const char *client_exts =
+            eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+        const std::string exts = (client_exts != nullptr) ? client_exts : "";
+        const bool has_base =
+            exts.find("EGL_EXT_platform_base") != std::string::npos;
+        const bool has_surfaceless =
+            exts.find("EGL_MESA_platform_surfaceless") != std::string::npos ||
+            exts.find("EGL_EXT_platform_surfaceless") != std::string::npos;
+        if (has_base && has_surfaceless) {
+            auto get_platform_display = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
+                eglGetProcAddress("eglGetPlatformDisplayEXT"));
+            if (get_platform_display != nullptr) {
+                const EGLint platform =
+                    (exts.find("EGL_MESA_platform_surfaceless") != std::string::npos)
+                        ? EGL_PLATFORM_SURFACELESS_MESA
+                        : EGL_PLATFORM_SURFACELESS_EXT;
+                EGLDisplay sl_display = get_platform_display(
+                    platform, EGL_DEFAULT_DISPLAY, nullptr);
+                if (sl_display != EGL_NO_DISPLAY) {
+                    EGLint major = 0;
+                    EGLint minor = 0;
+                    if (eglInitialize(sl_display, &major, &minor) != EGL_FALSE) {
+                        display = sl_display;
+                    }
+                }
+            }
+        }
+    }
+
+    if (display == EGL_NO_DISPLAY) {
+        throw std::runtime_error("EGL: failed to initialise (default + surfaceless)");
     }
 
     // clang-format off
@@ -228,20 +273,50 @@ void Renderer::init_gl()
 {
     shader_program_ = compile_shader(kVertexShader, kFragmentShader);
 
-    // Framebuffer with two colour attachments (RGB + XYZ) + depth
+    // Framebuffer object; attachments are created by init_attachments().
     glGenFramebuffers_fp(1, &fbo_);
+    init_attachments();
+}
+
+void Renderer::ensure_size(int width, int height)
+{
+    if (width == width_ && height == height_ && fbo_ != 0u) {
+        return;
+    }
+    width_ = width;
+    height_ = height;
+    glBindFramebuffer_fp(GL_FRAMEBUFFER, fbo_);
+    init_attachments();
+}
+
+void Renderer::init_attachments()
+{
     glBindFramebuffer_fp(GL_FRAMEBUFFER, fbo_);
 
+    // Drop previous attachments (if any) before recreating.
+    if (rbo_color_ != 0u) {
+        glDeleteRenderbuffers_fp(1, &rbo_color_);
+        rbo_color_ = 0u;
+    }
+    if (rbo_xyz_ != 0u) {
+        glDeleteRenderbuffers_fp(1, &rbo_xyz_);
+        rbo_xyz_ = 0u;
+    }
+    if (rbo_depth_ != 0u) {
+        glDeleteRenderbuffers_fp(1, &rbo_depth_);
+        rbo_depth_ = 0u;
+    }
+
+    // Framebuffer with two colour attachments (RGB + XYZ) + depth
     glGenRenderbuffers_fp(1, &rbo_color_);
     glBindRenderbuffer_fp(GL_RENDERBUFFER, rbo_color_);
     glRenderbufferStorage_fp(GL_RENDERBUFFER, GL_RGB8, width_, height_);
     glFramebufferRenderbuffer_fp(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rbo_color_);
 
-    unsigned int rbo_xyz = 0;
-    glGenRenderbuffers_fp(1, &rbo_xyz);
-    glBindRenderbuffer_fp(GL_RENDERBUFFER, rbo_xyz);
+    glGenRenderbuffers_fp(1, &rbo_xyz_);
+    glBindRenderbuffer_fp(GL_RENDERBUFFER, rbo_xyz_);
     glRenderbufferStorage_fp(GL_RENDERBUFFER, GL_RGB32F, width_, height_);
-    glFramebufferRenderbuffer_fp(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_RENDERBUFFER, rbo_xyz);
+    glFramebufferRenderbuffer_fp(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_RENDERBUFFER, rbo_xyz_);
 
     glGenRenderbuffers_fp(1, &rbo_depth_);
     glBindRenderbuffer_fp(GL_RENDERBUFFER, rbo_depth_);
@@ -384,6 +459,9 @@ void Renderer::destroy()
     }
     if (rbo_color_ != 0u) {
         glDeleteRenderbuffers_fp(1, &rbo_color_);
+    }
+    if (rbo_xyz_ != 0u) {
+        glDeleteRenderbuffers_fp(1, &rbo_xyz_);
     }
     if (rbo_depth_ != 0u) {
         glDeleteRenderbuffers_fp(1, &rbo_depth_);

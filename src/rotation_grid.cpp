@@ -3,7 +3,9 @@
 
 #include <opencv2/opencv.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 
 namespace foundationpose {
@@ -108,7 +110,7 @@ std::vector<Eigen::Matrix4f> make_rotation_grid(int min_n_views, int inplane_ste
 
     for (const auto &cam_in_ob : cam_in_obs) {
         for (int deg = 0; deg < 360; deg += inplane_step) {
-            const float angle = static_cast<float>(deg) * static_cast<float>(M_PI) / 180.f;
+            const float angle = static_cast<float>(deg) * std::numbers::pi_v<float> / 180.f;
             Eigen::AngleAxisf inplane_rot(angle, Eigen::Vector3f::UnitZ());
             Eigen::Matrix4f R_inplane = Eigen::Matrix4f::Identity();
             R_inplane.topLeftCorner<3, 3>() = inplane_rot.toRotationMatrix();

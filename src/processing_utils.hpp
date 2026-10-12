@@ -56,22 +56,22 @@ std::vector<cv::Mat> warp_perspective_batch(const cv::Mat &src,
 // --- Normalisation ---
 
 /**
- * Normalise xyz_map to a single-channel depth image:
- * extracts the Z component and clamps to [0, zfar].
- */
-cv::Mat xyz_to_z_channel(const cv::Mat &xyz_map, float zfar = 3.0f);
-
-/**
- * Build a 4-channel (B, 4, H, W) float32 tensor for one batch of crops.
- * Channel layout: R, G, B (normalised 0–1), Z (normalised by mesh diameter).
+ * Build a 6-channel (B, 6, H, W) float32 tensor for one batch of crops.
+ * Channel layout: R, G, B (normalised 0–1), X, Y, Z where XYZ is translated
+ * by the candidate pose (metres) to match the FoundationPose Python input
+ * convention (`xyz_map - pose_translation`, `normalize_xyz=False`).
+ * If normalize_xyz is true, the translated XYZ is divided by mesh_radius.
  *
- * @param rgb_crops   One (H, W, 3) CV_32FC3 crop per pose.
+ * @param rgb_crops   One (H, W, 3) crop per pose (CV_8UC3 or CV_32FC3 BGR).
  * @param xyz_crops   One (H, W, 3) CV_32FC3 xyz map crop per pose.
- * @param mesh_diameter  Used to normalise the Z channel.
+ * @param translations  Candidate translations (B,), one per crop.
+ * @param mesh_diameter  Used only when normalize_xyz is true.
+ * @param normalize_xyz  Divide translated XYZ by mesh_radius (default false).
  * @returns Flattened NCHW float32 vector ready for inference.
  */
 std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops,
                                       const std::vector<cv::Mat> &xyz_crops,
-                                      float mesh_diameter);
+                                      const std::vector<Eigen::Vector3f> &translations,
+                                      float mesh_diameter, bool normalize_xyz = false);
 
 } // namespace foundationpose
