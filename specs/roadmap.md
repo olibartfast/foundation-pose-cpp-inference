@@ -24,6 +24,11 @@ Status values: `idea` · `planned` · `in progress` · `done` · `blocked` · `d
 - Outcome: same acceptance on cheap Brev CUDA box + TensorRT backend parity run on large-GPU box.
 - Proves: cloud reproducibility; backend equivalence.
 
+## Phase 5 — Real-data demos + YCB accuracy probe
+- Status: done (evidence in `specs/2026-10-13-real-data/validation.md`; accuracy baseline recorded, untuned)
+- Outcome: YCB-V BOP subset fetched; preprocessing demo on real depth; AR overlay on pexels clip; first reported (not tuned) 6DoF errors vs GT.
+- Spec: `specs/2026-10-13-real-data/`
+
 ## Deferred / Revisit
 - [Tracking-loss recovery + scorer-gated re-init (needs Phase 2 E2E numbers first)]
 

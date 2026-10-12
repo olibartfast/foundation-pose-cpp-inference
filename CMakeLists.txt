@@ -218,6 +218,11 @@ add_executable(inference_app "${SOURCE_DIR}/main.cpp")
 target_compile_options(inference_app PRIVATE ${PROJECT_WARNING_FLAGS})
 target_link_libraries(inference_app PRIVATE fp_inference_lib)
 
+# --- Overlay demo (renderer exercise on real video; no inference backends) ---
+add_executable(overlay_app "${SOURCE_DIR}/overlay_app.cpp")
+target_compile_options(overlay_app PRIVATE ${PROJECT_WARNING_FLAGS})
+target_link_libraries(overlay_app PRIVATE fp_inference_lib)
+
 # --- Unit tests ---
 add_executable(unit_tests "${TEST_DIR}/unit/test_processing_utils.cpp")
 target_compile_options(unit_tests PRIVATE ${PROJECT_WARNING_FLAGS})

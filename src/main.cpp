@@ -18,7 +18,10 @@ static void print_usage(const char *prog)
               << "  --depth      <path>   Depth image (16-bit PNG, millimetres)\n"
               << "  --mask       <path>   Object mask (8-bit, >0 = object)\n"
               << "  --fx --fy --cx --cy   Camera intrinsics\n"
-              << "  [--output    <path>]  Output pose text file (default: pose.txt)\n";
+              << "  [--output    <path>]  Output pose text file (default: pose.txt)\n"
+              << "  [--views <n>]         Icosphere viewpoints (default 40)\n"
+              << "  [--inplane <deg>]     In-plane step degrees (default 60)\n"
+              << "  [--reg-iters <n>]     Register refine iterations (default 5)\n";
 }
 
 int main(int argc, char **argv)
@@ -34,6 +37,9 @@ int main(int argc, char **argv)
     float fy = 0.f;
     float cx = 0.f;
     float cy = 0.f;
+    int min_n_views = 40;
+    int inplane_step = 60;
+    int reg_iters = 5;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg{argv[i]};
@@ -54,6 +60,9 @@ int main(int argc, char **argv)
         else if (arg == "--fy") { fy = std::stof(next()); }
         else if (arg == "--cx") { cx = std::stof(next()); }
         else if (arg == "--cy") { cy = std::stof(next()); }
+        else if (arg == "--views") { min_n_views = std::stoi(next()); }
+        else if (arg == "--inplane") { inplane_step = std::stoi(next()); }
+        else if (arg == "--reg-iters") { reg_iters = std::stoi(next()); }
         else {
             std::cerr << "Unknown argument: " << arg << "\n";
             print_usage(argv[0]);
@@ -92,7 +101,12 @@ int main(int argc, char **argv)
         foundationpose::Intrinsics K{fx, 0.f, cx, 0.f, fy, cy, 0.f, 0.f, 1.f};
 
         // Build estimator
-        foundationpose::FoundationPoseEstimator estimator(refiner_path, scorer_path, mesh_path);
+        foundationpose::EstimatorConfig cfg;
+        cfg.min_n_views = min_n_views;
+        cfg.inplane_step = inplane_step;
+        cfg.register_refine_iter = reg_iters;
+        foundationpose::FoundationPoseEstimator estimator(refiner_path, scorer_path, mesh_path,
+                                                          cfg);
 
         // Run registration
         std::cout << "Running pose registration...\n";

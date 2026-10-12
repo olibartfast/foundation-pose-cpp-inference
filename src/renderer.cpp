@@ -23,17 +23,18 @@ static const char *kVertexShader = R"(
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 
-uniform mat4 uMV;   // model-view (object-in-camera)
-uniform mat4 uP;    // projection
+uniform mat4 uMV;    // model-view in CV convention (+Z forward) -> varyings
+uniform mat4 uMVgl;  // model-view in GL convention (-Z forward) -> clip pos
+uniform mat4 uP;     // projection
 
-out vec3 vPosCam;   // position in camera space
+out vec3 vPosCam;   // position in camera space (CV convention, metres)
 out vec3 vNormal;
 
 void main() {
     vec4 posCam = uMV * vec4(aPos, 1.0);
     vPosCam  = posCam.xyz;
     vNormal  = mat3(uMV) * aNormal;
-    gl_Position = uP * posCam;
+    gl_Position = uP * uMVgl * vec4(aPos, 1.0);
 }
 )";
 
@@ -401,6 +402,7 @@ void Renderer::render_batch(const std::vector<Eigen::Matrix4f> &poses,
     glUseProgram_fp(shader_program_);
 
     const int loc_mv = glGetUniformLocation_fp(shader_program_, "uMV");
+    const int loc_mv_gl = glGetUniformLocation_fp(shader_program_, "uMVgl");
     const int loc_p = glGetUniformLocation_fp(shader_program_, "uP");
 
     // Upload projection matrix once (column-major, OpenGL convention)
@@ -409,12 +411,25 @@ void Renderer::render_batch(const std::vector<Eigen::Matrix4f> &poses,
     glBindFramebuffer_fp(GL_FRAMEBUFFER, fbo_);
     glBindVertexArray_fp(vao_);
 
+    // Computer-vision poses are object-in-camera with +Z forward and +Y down;
+    // OpenGL expects -Z forward and +Y up. Flip Y/Z once per pose; the
+    // projection matrix in make_projection() already assumes flipped input.
+    const Eigen::Matrix4f cv_to_gl =
+        (Eigen::Matrix4f() << 1.f, 0.f, 0.f, 0.f,  //
+            0.f, -1.f, 0.f, 0.f,                   //
+            0.f, 0.f, -1.f, 0.f,                   //
+            0.f, 0.f, 0.f, 1.f)
+            .finished();
+
     for (const auto &pose : poses) {
         glClearColor(0.f, 0.f, 0.f, 1.f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        // pose is object-in-camera (model-view matrix)
+        // pose is object-in-camera (CV convention) for varyings;
+        // GL model-view (Y/Z flipped) only for clip-space position.
+        const Eigen::Matrix4f mv_gl = cv_to_gl * pose;
         glUniformMatrix4fv_fp(loc_mv, 1, GL_FALSE, pose.data());
+        glUniformMatrix4fv_fp(loc_mv_gl, 1, GL_FALSE, mv_gl.data());
 
         glDrawElements(GL_TRIANGLES, n_indices_, GL_UNSIGNED_INT, nullptr);
 

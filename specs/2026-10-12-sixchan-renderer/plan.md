@@ -9,7 +9,7 @@
 
 ## Group 3 — E2E + docs (R-3, R-4)
 - [T-4] Integration test: enable + extend to register→track with reduced `EstimatorConfig`; orthogonality + `is_initialised` + track rigidity asserts; keep SKIP-when-absent.
-- [T-5] README/GEMINI 4-ch→6-ch sync (I/O tables, `c_in`, channel-layout bullets).
+- [T-5] README/AGENTS.md 4-ch→6-ch sync (I/O tables, `c_in`, channel-layout bullets).
 - [T-6] Local acceptance (build + full ctest with ONNX), then Brev T4 repeat (ships ONNX+data, no .pth), delete instance; record evidence.
 
 ## Notes

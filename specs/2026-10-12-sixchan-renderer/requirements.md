@@ -9,7 +9,7 @@ Make the C++ preprocessing emit exactly what the exported models consume (6-ch R
 - [R-1] 6-ch input tensors: `build_input_tensor` emits `(B,6,H,W)` = RGB/255 + `(XYZ - t_pose)` in metres per crop (matches Python `transform_batch`/`transform_depth_to_xyzmap` with `normalize_xyz=False`: rgb/255, xyz minus candidate translation, NO invalid-zeroing, zfar=inf). Signature gains per-pose translations; `normalize_xyz=true` path (÷ radius + zeroing) implemented only if trivial, else explicit `throw`/skip with note.
 - [R-2] Renderer/input-resolution policy: FBO matches the input frame (`ensure_size(cols,rows)` called from `PoseRefiner::refine` + `PoseScorer::score` before `render_batch`; FBO attachments recreated on change, mesh VAO/VBO preserved). Projection then agrees with full-res K by construction.
 - [R-3] E2E test live: `DISABLED_RegisterOnSampleData` → enabled `RegisterAndTrackOnSampleData` on `data/` (mesh.obj + generated PNGs + exported ONNX), asserting: no throw, rotation orthogonal (`R*R^T≈I`), `is_initialised()`, and a follow-up `track()` returns a rigid pose. Reduced config (`min_n_views=6, inplane_step=180 → 12 hyps, register_refine_iter=2, track_refine_iter=1`) for runtime — same code path, ~10× cheaper. GTEST_SKIP when ONNX absent (unchanged pattern).
-- [R-4] Docs sync: README + GEMINI + packet updated 4-ch (RGB+Z) → 6-ch (RGB+XYZ pose-relative) everywhere, incl. model I/O tables and `c_in` statements.
+- [R-4] Docs sync: README + AGENTS.md + packet updated 4-ch (RGB+Z) → 6-ch (RGB+XYZ pose-relative) everywhere, incl. model I/O tables and `c_in` statements.
 
 ## Out of Scope
 - Textured rendering (UV/texture ignored, grey Phong stays) → Deferred; E2E asserts wiring/rigidity, not pose accuracy.
