@@ -17,7 +17,9 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <numbers>
 #include <opencv2/opencv.hpp>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -48,7 +50,10 @@ void print_usage(const char *prog) {
               << "  [--inplane <deg>]      In-plane step degrees (default 60)\n"
               << "  [--reg-iters <n>]      Register refine iterations (default 5)\n"
               << "  [--track-iters <n>]    Track refine iterations (default 2)\n"
-              << "  [--batch-size <n>]     Refiner inference chunk size (default 64)\n";
+              << "  [--batch-size <n>]     Refiner inference chunk size (default 64)\n"
+              << "  [--stats]              Burn timing/accuracy statistics into the video\n"
+              << "  [--label <text>]       Title shown in the statistics panel\n"
+              << "  [--gt-poses <dir>]    Optional GT poses dir (default: <scene>/gt_poses)\n";
 }
 
 std::string lower_ext(const fs::path &p) {
@@ -212,6 +217,51 @@ void write_pose(const fs::path &path, const Eigen::Matrix4f &pose) {
     }
 }
 
+bool load_pose_matrix(const fs::path &path, Eigen::Matrix4f &pose) {
+    std::ifstream ifs(path);
+    if (!ifs) {
+        return false;
+    }
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            if (!(ifs >> pose(r, c))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void draw_stats_panel(cv::Mat &img, const std::vector<std::string> &lines) {
+    if (img.empty() || lines.empty()) {
+        return;
+    }
+    constexpr int font = cv::FONT_HERSHEY_SIMPLEX;
+    constexpr double scale = 0.45;
+    constexpr int thickness = 1;
+    int line_height = 0;
+    int max_width = 0;
+    for (const auto &line : lines) {
+        int baseline = 0;
+        const cv::Size sz = cv::getTextSize(line, font, scale, thickness, &baseline);
+        max_width = std::max(max_width, sz.width);
+        line_height = std::max(line_height, sz.height + baseline);
+    }
+    constexpr int pad = 8;
+    const int x0 = 10;
+    const int y0 = 10;
+    const cv::Rect box(x0, y0, max_width + 2 * pad, line_height * static_cast<int>(lines.size()) + 2 * pad);
+    cv::Mat overlay = img.clone();
+    cv::rectangle(overlay, box, cv::Scalar(0, 0, 0), cv::FILLED);
+    cv::addWeighted(overlay, 0.55, img, 0.45, 0.0, img);
+    int y = y0 + pad + line_height - 4;
+    for (const auto &line : lines) {
+        cv::putText(img, line, {x0 + pad, y}, font, scale, cv::Scalar(0, 0, 0), thickness + 2, cv::LINE_AA);
+        cv::putText(img, line, {x0 + pad, y}, font, scale, cv::Scalar(255, 255, 255), thickness, cv::LINE_AA);
+        y += line_height;
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -224,8 +274,11 @@ int main(int argc, char **argv) {
     fs::path cam_k_path;
     fs::path refiner_config_path;
     fs::path scorer_config_path;
+    fs::path gt_poses_dir;
+    std::string label;
     bool write_video = true;
     bool save_frames = false;
+    bool show_stats = false;
     int max_frames = 0;
     double fps = 30.0;
     double depth_scale = 0.001;
@@ -297,6 +350,12 @@ int main(int argc, char **argv) {
                 track_iters = std::stoi(next());
             } else if (arg == "--batch-size") {
                 refiner_batch_size = std::stoi(next());
+            } else if (arg == "--stats") {
+                show_stats = true;
+            } else if (arg == "--label") {
+                label = next();
+            } else if (arg == "--gt-poses") {
+                gt_poses_dir = next();
             } else {
                 std::cerr << "Unknown argument: " << arg << "\n";
                 print_usage(argv[0]);
@@ -319,6 +378,12 @@ int main(int argc, char **argv) {
         }
         if (cam_k_path.empty()) {
             cam_k_path = scene_dir / "cam_K.txt";
+        }
+        if (gt_poses_dir.empty() && fs::exists(scene_dir / "gt_poses")) {
+            gt_poses_dir = scene_dir / "gt_poses";
+        }
+        if (show_stats && label.empty()) {
+            label = scene_dir.filename().string();
         }
         const foundationpose::Intrinsics K = load_intrinsics(cam_k_path, fx, fy, cx, cy);
 
@@ -366,6 +431,7 @@ int main(int argc, char **argv) {
             const cv::Mat depth = load_depth_metres(depth_it->second, depth_scale, zfar);
 
             Eigen::Matrix4f pose = Eigen::Matrix4f::Identity();
+            double frame_track_ms = 0.0;
             if (i == 0) {
                 const auto mask_it = mask_by_stem.find(id);
                 if (mask_it == mask_by_stem.end()) {
@@ -384,7 +450,8 @@ int main(int argc, char **argv) {
                 const auto t0 = std::chrono::steady_clock::now();
                 pose = estimator.track(rgb, depth, K);
                 const auto t1 = std::chrono::steady_clock::now();
-                track_ms_total += std::chrono::duration<double, std::milli>(t1 - t0).count();
+                frame_track_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+                track_ms_total += frame_track_ms;
                 ++track_count;
             }
 
@@ -394,6 +461,50 @@ int main(int argc, char **argv) {
             if (write_video || save_frames) {
                 cv::Mat vis = rgb.clone();
                 draw_bbox_and_axes(vis, mesh_for_viz, pose, K);
+                if (show_stats) {
+                    std::vector<std::string> lines;
+                    if (!label.empty()) {
+                        lines.push_back(label);
+                    }
+                    std::ostringstream oss;
+                    oss << std::fixed << std::setprecision(1) << "Frame " << (i + 1) << "/" << total << " ("
+                        << (100.0 * static_cast<double>(i + 1) / static_cast<double>(total)) << "%)";
+                    lines.push_back(oss.str());
+                    oss.str("");
+                    oss.clear();
+                    oss << std::fixed << std::setprecision(1);
+                    if (i == 0) {
+                        oss << "Register " << register_ms << " ms";
+                    } else {
+                        oss << "Track " << frame_track_ms << " ms (" << (1000.0 / frame_track_ms) << " FPS)";
+                    }
+                    if (track_count > 0) {
+                        const double avg_ms = track_ms_total / static_cast<double>(track_count);
+                        oss << " | Avg " << avg_ms << " ms (" << (1000.0 / avg_ms) << " FPS)";
+                    }
+                    lines.push_back(oss.str());
+
+                    Eigen::Matrix4f gt_pose = Eigen::Matrix4f::Identity();
+                    if (!gt_poses_dir.empty() && load_pose_matrix(gt_poses_dir / (id + ".txt"), gt_pose)) {
+                        const double trans_cm =
+                            static_cast<double>((pose.topRightCorner<3, 1>() - gt_pose.topRightCorner<3, 1>()).norm()) *
+                            100.0;
+                        const Eigen::Matrix3f r_delta = pose.topLeftCorner<3, 3>() * gt_pose.topLeftCorner<3, 3>().transpose();
+                        const double cos_angle = std::clamp((static_cast<double>(r_delta.trace()) - 1.0) / 2.0, -1.0, 1.0);
+                        const double rot_deg = std::acos(cos_angle) * 180.0 / std::numbers::pi;
+                        oss.str("");
+                        oss.clear();
+                        oss << "GT err " << std::fixed << std::setprecision(2) << trans_cm << " cm / " << rot_deg
+                            << " deg";
+                        lines.push_back(oss.str());
+                    }
+                    oss.str("");
+                    oss.clear();
+                    oss << "Pose t [" << std::fixed << std::setprecision(3) << pose(0, 3) << ", " << pose(1, 3)
+                        << ", " << pose(2, 3) << "] m";
+                    lines.push_back(oss.str());
+                    draw_stats_panel(vis, lines);
+                }
                 if (save_frames) {
                     cv::imwrite((output_dir / "track_vis" / (id + ".png")).string(), vis);
                 }

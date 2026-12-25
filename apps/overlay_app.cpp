@@ -11,12 +11,15 @@
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <numbers>
 #include <opencv2/opencv.hpp>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -39,7 +42,9 @@ void print_usage(const char *prog) {
               << "  [--frames <n>]            Max frames (video default 100; sequence all)\n"
               << "  [--fps <n>]               Output FPS (default 30 sequence / source video)\n"
               << "  [--blend <0..1>]          Render opacity (default 0.65)\n"
-              << "  [--untextured]            Use grey shaded mesh (visualization)\n";
+              << "  [--untextured]            Use grey shaded mesh (visualization)\n"
+              << "  [--stats]                 Burn timing statistics into the video\n"
+              << "  [--label <text>]          Title shown in the statistics panel\n";
 }
 
 std::string lower_ext(const fs::path &p) {
@@ -132,6 +137,36 @@ cv::Mat load_depth_metres(const fs::path &path, double depth_scale) {
     return depth;
 }
 
+void draw_stats_panel(cv::Mat &img, const std::vector<std::string> &lines) {
+    if (img.empty() || lines.empty()) {
+        return;
+    }
+    constexpr int font = cv::FONT_HERSHEY_SIMPLEX;
+    constexpr double scale = 0.45;
+    constexpr int thickness = 1;
+    int line_height = 0;
+    int max_width = 0;
+    for (const auto &line : lines) {
+        int baseline = 0;
+        const cv::Size sz = cv::getTextSize(line, font, scale, thickness, &baseline);
+        max_width = std::max(max_width, sz.width);
+        line_height = std::max(line_height, sz.height + baseline);
+    }
+    constexpr int pad = 8;
+    const int x0 = 10;
+    const int y0 = 10;
+    const cv::Rect box(x0, y0, max_width + 2 * pad, line_height * static_cast<int>(lines.size()) + 2 * pad);
+    cv::Mat overlay = img.clone();
+    cv::rectangle(overlay, box, cv::Scalar(0, 0, 0), cv::FILLED);
+    cv::addWeighted(overlay, 0.55, img, 0.45, 0.0, img);
+    int y = y0 + pad + line_height - 4;
+    for (const auto &line : lines) {
+        cv::putText(img, line, {x0 + pad, y}, font, scale, cv::Scalar(0, 0, 0), thickness + 2, cv::LINE_AA);
+        cv::putText(img, line, {x0 + pad, y}, font, scale, cv::Scalar(255, 255, 255), thickness, cv::LINE_AA);
+        y += line_height;
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -153,6 +188,8 @@ int main(int argc, char **argv) {
     float depth_tol = 0.02f;
     float blend = 0.65f;
     bool untextured = false;
+    bool show_stats = false;
+    std::string label;
 
     try {
         for (int i = 1; i < argc; ++i) {
@@ -189,6 +226,10 @@ int main(int argc, char **argv) {
                 blend = std::stof(next());
             } else if (arg == "--untextured") {
                 untextured = true;
+            } else if (arg == "--stats") {
+                show_stats = true;
+            } else if (arg == "--label") {
+                label = next();
             } else if (arg == "--pose") {
                 pose_path = next();
             } else if (arg == "--fx") {
@@ -218,6 +259,9 @@ int main(int argc, char **argv) {
             return 1;
         }
         blend = std::clamp(blend, 0.f, 1.f);
+        if (show_stats && label.empty()) {
+            label = sequence_mode ? rgb_dir.parent_path().filename().string() : video_path.stem().string();
+        }
 
         foundationpose::Mesh mesh = foundationpose::load_mesh(mesh_path);
         foundationpose::Intrinsics K = load_intrinsics(cam_k_path, fx, fy, cx, cy);
@@ -301,7 +345,9 @@ int main(int argc, char **argv) {
         }
 
         const size_t n_frames = sequence_mode ? rgb_paths.size() : rgb_pool.size();
+        double render_ms_total = 0.0;
         for (size_t n = 0; n < n_frames; ++n) {
+            const auto frame_t0 = std::chrono::steady_clock::now();
             cv::Mat frame = sequence_mode ? cv::imread(rgb_paths[n].string(), cv::IMREAD_COLOR) : rgb_pool[n].clone();
             if (frame.empty()) {
                 throw std::runtime_error("Empty RGB frame at index " + std::to_string(n));
@@ -352,6 +398,31 @@ int main(int argc, char **argv) {
                         dst_row[u][c] = static_cast<uint8_t>((1.f - blend) * dst_row[u][c] + blend * src_row[u][c]);
                     }
                 }
+            }
+            const auto frame_t1 = std::chrono::steady_clock::now();
+            const double frame_ms = std::chrono::duration<double, std::milli>(frame_t1 - frame_t0).count();
+            render_ms_total += frame_ms;
+            if (show_stats) {
+                std::vector<std::string> lines;
+                if (!label.empty()) {
+                    lines.push_back(label);
+                }
+                std::ostringstream oss;
+                oss << std::fixed << std::setprecision(1) << "Frame " << (n + 1) << "/" << n_frames << " ("
+                    << (100.0 * static_cast<double>(n + 1) / static_cast<double>(n_frames)) << "%)";
+                lines.push_back(oss.str());
+                oss.str("");
+                oss.clear();
+                const double avg_ms = render_ms_total / static_cast<double>(n + 1);
+                oss << std::fixed << std::setprecision(1) << "Render " << frame_ms << " ms | Avg " << avg_ms << " ms ("
+                    << (1000.0 / avg_ms) << " FPS)";
+                lines.push_back(oss.str());
+                oss.str("");
+                oss.clear();
+                oss << "Pose t [" << std::fixed << std::setprecision(3) << pose(0, 3) << ", " << pose(1, 3) << ", "
+                    << pose(2, 3) << "] m";
+                lines.push_back(oss.str());
+                draw_stats_panel(frame, lines);
             }
             writer.write(frame);
         }

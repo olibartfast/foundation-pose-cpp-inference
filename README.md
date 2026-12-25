@@ -290,6 +290,11 @@ observed scene depth are occluded. `--untextured` renders grey shaded meshes
 (useful for GT-vs-estimate visualizations). The legacy scripted/fixed-pose
 `--video` mode remains available.
 
+Both `demo_app` and `overlay_app` accept `--stats` to burn a statistics panel
+into the output video (frame progress, registration/tracking or render timings
+and FPS; `demo_app` also shows translation/rotation error when a `gt_poses/`
+directory is present) and `--label <text>` to set the panel title.
+
 ### YCB-V multi-object comparison (Observation | GT | Ours)
 
 ```bash
