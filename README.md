@@ -245,6 +245,23 @@ python3 deploy/prepare_bop_scene.py \
   --output-dir debug/ycbv_000048_obj_000001
 ```
 
+For a robot manipulation sequence from
+[YCBInEOAT](https://github.com/wenbowen123/iros20-6d-pose-tracking) (e.g. the
+`bleach0` sequence), convert the sequence into the same layout first:
+
+```bash
+python3 deploy/prepare_ycbineoat_scene.py \
+  --input data/ycbineoat/bleach0 \
+  --out data/demo_data/ycbineoat_bleach0 \
+  --start-frame 0 --end-frame 119 --obj-id 12 \
+  --models-dir data/ycbv/ycbv/models
+
+./build/demo_app --mesh data/demo_data/ycbineoat_bleach0/mesh.obj \
+  --scene data/demo_data/ycbineoat_bleach0 \
+  --refiner data/refiner.onnx --scorer data/scorer.onnx \
+  --output-dir debug/ycbineoat_bleach0
+```
+
 If you have the upstream checkpoint `config.yml` files ([weights folder](https://drive.google.com/drive/folders/1DFezOAD0oD1BblsXVxqDsl8fj0qzB82i)), pass them with
 `--refiner-config <path> --scorer-config <path>` so normalizers, crop ratio,
 resize, and `normalize_xyz` are not assumed.
