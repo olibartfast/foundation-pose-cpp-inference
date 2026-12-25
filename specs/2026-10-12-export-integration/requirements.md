@@ -32,7 +32,7 @@ Make the two FoundationPose checkpoints producible as ONNX from the real `.pth` 
 
 ## Dependencies
 - Codebase: `src/backends/onnx_runtime_backend.*`, `tests/integration/*`, `CMakeLists.txt` (integration target).
-- External: `/home/oli/repos/FoundationPose` model defs (read-only, never vendored); torch 2.12, onnx, onnxruntime 1.27, omegaconf (all present locally); `weights/*.pth` (present).
+- External: `<FoundationPose-repo>` model defs (read-only, never vendored); torch 2.12, onnx, onnxruntime 1.27, omegaconf (all present locally); `weights/*.pth` (present).
 
 ## Context
 - Finding (weight inspection 2026-10-12): first-conv weights `(64,6,7,7)` in BOTH checkpoints → `c_in=6` (RGB + full XYZ map, cf. Python `torch.cat([rgbAs, xyz_mapAs], dim=1)` in `predict_pose_refine.py:75-76`); contradicts README/C++ "4 channels". Source: `python3 -c torch.load` on both `.pth`.

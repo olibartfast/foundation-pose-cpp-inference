@@ -8,7 +8,7 @@ Exercise the pipeline on real data: YCB-Video (BOP) gives RGB-D + meshes + K + G
 ## In Scope
 - [R-1] Fetch BOP YCB-V subset to `data/ycbv/` (gitignored): `ycbv_base.zip` (camera/GT), `ycbv_models.zip` (meshes), `ycbv_test_bop19.zip` (12 scenes × 75 frames). Verify layout (`scene_camera.json`, `scene_gt.json`, `mask/`, `depth/`, `rgb/`).
 - [R-2] Preprocessing demo on real sensor depth: script/notebook-free — extend `deploy/` with `ycbv_probe.py` (stdlib+numpy+opencv) that loads one YCB frame, runs the equivalent of our C++ preprocessing chain, and saves side-by-side depth/xyz visualisations to `data/ycbv/probe/`. (Depth-Anything integration explicitly excluded; demo uses YCB real depth, not pexels.)
-- [R-3] AR overlay demo on pexels: new `overlay_app` CMake target — loads `data/mesh.obj`, renders it at a scripted slow-orbit pose over `/home/oli/repos/pexels_walking_segmented.mp4` frames (720p), alpha-blends, writes `data/overlay.mp4` via OpenCV VideoWriter. No depth, no tracking — renderer exercise only.
+- [R-3] AR overlay demo on pexels: new `overlay_app` CMake target — loads `data/mesh.obj`, renders it at a scripted slow-orbit pose over `pexels_walking_segmented.mp4` frames (720p), alpha-blends, writes `data/overlay.mp4` via OpenCV VideoWriter. No depth, no tracking — renderer exercise only.
 - [R-4] Real 6DoF probe: run `register_pose` (ORT or TRT, whichever build is active) on 1–3 YCB frames using GT modal masks, report translation/rotation error vs `scene_gt.json`. Expect poor numbers (grey renderer, assumed normalizers) — REPORT ONLY, no tuning in this phase.
 
 ## Out of Scope

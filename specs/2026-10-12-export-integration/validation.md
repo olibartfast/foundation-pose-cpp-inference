@@ -4,7 +4,7 @@
 Run from the repository root:
 
 ```text
-python3 deploy/export_onnx.py --fp_repo /home/oli/repos/FoundationPose \
+python3 deploy/export_onnx.py --fp_repo <FoundationPose-repo> \
   --refiner_weights weights/refiner/model_best.pth \
   --scorer_weights weights/scorer/model_best.pth --out_dir data
 cmake --build build && cd build && ctest --output-on-failure

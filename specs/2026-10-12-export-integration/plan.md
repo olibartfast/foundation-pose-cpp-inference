@@ -2,7 +2,7 @@
 
 ## Group 1 — Exporter + Python verification
 - [T-1] Rewrite `deploy/export_onnx.py`: argparse (`--fp_repo`, `--refiner_weights`, `--scorer_weights`, `--out_dir`, `--opset 17`); build minimal cfg (`use_BN=True`); construct `RefineNet(cfg,c_in=6)` + `ScoreNetMultiPair(cfg,c_in=6)`; load state_dicts (bare vs `['model']`); eval mode; export refiner `(A,B)→(trans,rot)` and scorer wrapper `(A,B)→(score (B,))` with `dynamic_axes` batch on all inputs/outputs. — Deliverable: script runs end-to-end.
-  - Checks: `python3 deploy/export_onnx.py --fp_repo /home/oli/repos/FoundationPose --refiner_weights weights/refiner/model_best.pth --scorer_weights weights/scorer/model_best.pth --out_dir data`
+  - Checks: `python3 deploy/export_onnx.py --fp_repo <FoundationPose-repo> --refiner_weights weights/refiner/model_best.pth --scorer_weights weights/scorer/model_best.pth --out_dir data`
 - [T-2] Verification step (same script `--verify` or inline): onnxruntime session on both outputs, B=1 + B=3 random `(B,6,160,160)`; assert shapes `(B,3),(B,3)`, `(B,)` and `allclose(torch, ort, atol=1e-4)`. — Deliverable: parity proof printed.
 - [T-3] `.gitignore`: add `data/*.onnx` (keep `data/mesh.obj` + generated PNGs committable). — Deliverable: `git status` clean of ONNX.
 

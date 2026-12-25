@@ -58,7 +58,7 @@ python3 -m py_compile deploy/prepare_bop_scene.py deploy/ycbv_accuracy.py deploy
   (object 1 frame 36 was 17.2° at reduced hypotheses; full defaults give
   5.41° above). Visually inspected frame 1: GT and Ours mesh overlays match the
   observation.
-- [x] [V-10] TensorRT validation on remote **Jetson Orin Nano Super** (`oli@100.122.149.16`,
+- [x] [V-10] TensorRT validation on remote **Jetson Orin Nano Super** (SSH host,
   8 GB unified memory, 6 cores, JetPack R39.2.0, CUDA 13.2, system TensorRT
   10.16.2):
   - CMake TensorRT build with system headers/libs symlinked into
@@ -74,8 +74,8 @@ python3 -m py_compile deploy/prepare_bop_scene.py deploy/ycbv_accuracy.py deploy
     frame 36 0.93 cm/17.24°, frame 47 0.93 cm/4.37° (matches CPU).
   - Remote mustard0 737-frame TRT clip: register **684.5 ms**, tracking
     **109.1 ms/frame = 9.2 FPS** (2 refine iters), 1m41 wall including video
-    encode; output `~/fp_work/out/robot_mustard_trt.mp4` (640×480, 30 FPS,
-    737 frames, 24.5667 s).
+    encode; output `robot_mustard_trt.mp4` (640×480, 30 FPS, 737 frames,
+    24.5667 s).
   - Full 240-hypothesis TRT scorer profile attempt (`FP_TRT_MAX_BATCH=256`)
     exceeded a 300 s engine-build timeout on Orin; restored profile-max-64
     engines. Full 240-hyp TRT registration remains untested on this hardware;
@@ -96,9 +96,9 @@ python3 -m py_compile deploy/prepare_bop_scene.py deploy/ycbv_accuracy.py deploy
 | V-10 | TensorRT Jetson Orin Nano build/tests/clip | pass | 2026-12-25 | TRT 10.16.2; tests pass; 9.2 FPS tracking; max-256 engine build timed out at 300 s |
 
 ## External Assets Used (not committed; git-ignored/downloaded)
-- `/home/oli/fp_work/assets/weights/{2023-10-28-18-33-37,2024-01-11-20-02-45}`
-- `/home/oli/fp_work/assets/demo_data/mustard0/mustard0`
-- `/home/oli/fp_work/assets/ycbv/{models,test/000048}` (HF `bop-benchmark/ycbv`)
+- `<external-assets>/weights/{2023-10-28-18-33-37,2024-01-11-20-02-45}`
+- `<external-assets>/demo_data/mustard0/mustard0`
+- `<external-assets>/ycbv/{models,test/000048}` (HF `bop-benchmark/ycbv`)
 - Exported `data/refiner.onnx`, `data/scorer.onnx`, generated `data/rgb.png`,
   `data/depth.png`, `data/mask.png` (all ignored by git).
 
