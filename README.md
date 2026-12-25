@@ -53,18 +53,18 @@ Both networks share the same input layout: `A` and `B` are `(B, 6, 160, 160)` fl
 The FoundationPose pretrained checkpoints must be exported from PyTorch to ONNX format before they can be used with this C++ engine.
 
 ### 1. Download Checkpoints
-You can download the official pretrained weights using `wget`:
+Download the pretrained checkpoints from the official upstream [weights folder](https://drive.google.com/drive/folders/1DFezOAD0oD1BblsXVxqDsl8fj0qzB82i) and keep the checkpoint timestamps intact:
 
-```bash
-mkdir -p weights/refiner weights/scorer
-# RefineNet (2023-10-28)
-wget -O weights/refiner/model_best.pth https://huggingface.co/ffurfaro/foundationpose-weights/resolve/main/2023-10-28-18-33-37/model_best.pth
-# ScoreNet (2024-01-11)
-wget -O weights/scorer/model_best.pth https://huggingface.co/ffurfaro/foundationpose-weights/resolve/main/2024-01-11-20-02-45/model_best.pth
+```text
+weights/
+├── 2023-10-28-18-33-37/model_best.pth   # RefineNet
+└── 2024-01-11-20-02-45/model_best.pth   # ScoreNet
 ```
 
+Each checkpoint folder also includes a `config.yml` used by `--refiner-config` / `--scorer-config`.
+
 ### 2. Export to ONNX
-A template script is provided in `deploy/export_onnx.py`. Copy this script into your **original FoundationPose repository** (to access the model definitions) and run:
+A template script is provided in [`deploy/export_onnx.py`](deploy/export_onnx.py). Copy this script into your **[FoundationPose repository](https://github.com/NVlabs/FoundationPose)** (to access the model definitions) and run:
 
 ```bash
 # In the FoundationPose repo:
@@ -203,16 +203,16 @@ pre-commit run --all-files   # clang-format + cppcheck
 ## Demo apps
 
 These demo applications are intended to **reproduce the upstream
-FoundationPose demo video results** with the C++ inference engine:
+[FoundationPose demo videos](https://github.com/NVlabs/FoundationPose#demos)** with the C++ inference engine:
 
 - Robotic application demo: `robot_mustard.mp4` — `demo_app` register-then-track
-  sequence with pose overlay (`demo_data/mustard0`, upstream `run_demo.py`).
+  sequence with pose overlay ([demo data](https://drive.google.com/drive/folders/1pRyFmxYXmAnpku7nGRioZaKrVJtIsroP) `demo_data/mustard0`, upstream [`run_demo.py`](https://github.com/NVlabs/FoundationPose/blob/main/run_demo.py)).
 - AR application demo: `ar_maze_c.mp4` — pose-driven textured/depth-occluded
   overlay via `overlay_app` (upstream AR scene assets are not published; this
   is a reusable replacement AR scene driven by tracked poses).
 - Results on YCB-Video dataset: `ycbv_tracking_c.mp4` — multi-object
   `Observation | GT | Ours` comparison via `deploy/ycbv_scene_demo.py`
-  (upstream `run_ycb_video.py` / keyframe evaluation).
+  (upstream [`run_ycb_video.py`](https://github.com/NVlabs/FoundationPose/blob/main/run_ycb_video.py) / keyframe evaluation).
 
 These demos are parity targets for the upstream demonstration results, not a
 new benchmark claim.
@@ -245,7 +245,7 @@ python3 deploy/prepare_bop_scene.py \
   --output-dir debug/ycbv_000048_obj_000001
 ```
 
-If you have the upstream checkpoint `config.yml` files, pass them with
+If you have the upstream checkpoint `config.yml` files ([weights folder](https://drive.google.com/drive/folders/1DFezOAD0oD1BblsXVxqDsl8fj0qzB82i)), pass them with
 `--refiner-config <path> --scorer-config <path>` so normalizers, crop ratio,
 resize, and `normalize_xyz` are not assumed.
 
@@ -295,4 +295,12 @@ the upstream `ycbv_tracking_c.mp4` panel format.
 This repository follows trunk-based development on `main`: short-lived `change/<slug>` and `fix/<slug>` branches, releases from tested trunk commits, and optional stabilization-only `release/<version>` branches. See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, release, feature-flag, and backport contract.
 
 ### Resources
-* https://bop.felk.cvut.cz/leaderboards/pose-estimation-unseen-bop23/core-datasets/
+
+- **Upstream FoundationPose**
+  - [NVlabs/FoundationPose](https://github.com/NVlabs/FoundationPose) — upstream repository
+  - [Upstream README](https://github.com/NVlabs/FoundationPose/blob/main/readme.md) — setup, demo scripts, and data/weights downloads
+  - [Project page](https://nvlabs.github.io/FoundationPose/) · [Paper (arXiv)](https://arxiv.org/abs/2312.08344)
+  - [Demo data](https://drive.google.com/drive/folders/1pRyFmxYXmAnpku7nGRioZaKrVJtIsroP) · [Network weights](https://drive.google.com/drive/folders/1DFezOAD0oD1BblsXVxqDsl8fj0qzB82i)
+- **BOP — Benchmark for 6D Object Pose Estimation**
+  - [BOP home](https://bop.felk.cvut.cz/home/) · [Datasets](https://bop.felk.cvut.cz/datasets/) · [Leaderboards](https://bop.felk.cvut.cz/leaderboards/)
+  - [BOP datasets on Hugging Face](https://huggingface.co/bop-benchmark) — [YCB-V](https://huggingface.co/datasets/bop-benchmark/ycbv), [LMO](https://huggingface.co/datasets/bop-benchmark/lmo), [T-LESS](https://huggingface.co/datasets/bop-benchmark/tless), [HOPE](https://huggingface.co/datasets/bop-benchmark/hope)

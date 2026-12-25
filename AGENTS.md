@@ -42,20 +42,18 @@ The FoundationPose pretrained checkpoints must be exported from PyTorch to ONNX 
 ### 1. Requirements for Export
 - Python 3.x
 - PyTorch
-- FoundationPose original repository and its dependencies
+- [FoundationPose repository](https://github.com/NVlabs/FoundationPose) and its dependencies
 
 ### 2. Export Process
-You can download the pretrained PyTorch checkpoints directly using `wget`:
+Download the pretrained PyTorch checkpoints from the official upstream [weights folder](https://drive.google.com/drive/folders/1DFezOAD0oD1BblsXVxqDsl8fj0qzB82i) and place them under `weights/`:
 
-```bash
-mkdir -p weights/refiner weights/scorer
-# RefineNet (2023-10-28)
-wget -O weights/refiner/model_best.pth https://huggingface.co/ffurfaro/foundationpose-weights/resolve/main/2023-10-28-18-33-37/model_best.pth
-# ScoreNet (2024-01-11)
-wget -O weights/scorer/model_best.pth https://huggingface.co/ffurfaro/foundationpose-weights/resolve/main/2024-01-11-20-02-45/model_best.pth
+```text
+weights/
+├── 2023-10-28-18-33-37/model_best.pth   # RefineNet
+└── 2024-01-11-20-02-45/model_best.pth   # ScoreNet
 ```
 
-The following snippet (executed within the original FoundationPose environment) will generate the necessary `.onnx` files:
+The following snippet (executed within the [FoundationPose](https://github.com/NVlabs/FoundationPose) environment) will generate the necessary `.onnx` files:
 
 ```python
 import torch
