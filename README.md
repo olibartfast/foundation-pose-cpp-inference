@@ -4,6 +4,8 @@ C++ inference engine for [FoundationPose](https://github.com/NVlabs/FoundationPo
 
 Given an RGB-D frame, an object mask, a 3D mesh of the object, and a camera intrinsic matrix **K**, it outputs a 4×4 pose matrix (object-in-camera). No Python runtime dependency at inference time.
 
+**Video showcase:** [FoundationPose C++ on Jetson Orin Nano — Tracking, AR & YCB-V Demos](https://www.youtube.com/watch?v=eD-p7wFPflM)
+
 ---
 
 ## Prerequisites
@@ -516,6 +518,8 @@ This repository follows trunk-based development on `main`: short-lived `change/<
 
 ### Resources
 
+- **Showcase video**
+  - [FoundationPose C++ on Jetson Orin Nano — Tracking, AR & YCB-V Demos (YouTube)](https://www.youtube.com/watch?v=eD-p7wFPflM)
 - **Upstream FoundationPose**
   - [NVlabs/FoundationPose](https://github.com/NVlabs/FoundationPose) — upstream repository
   - [Upstream README](https://github.com/NVlabs/FoundationPose/blob/main/readme.md) — setup, demo scripts, and data/weights downloads
