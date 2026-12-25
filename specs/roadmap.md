@@ -6,7 +6,7 @@ Status values: `idea` · `planned` · `in progress` · `done` · `blocked` · `d
 - Status: done (local RTX 3060 + Brev T4 `fp-phase1-verify`, evidence in `specs/2026-10-12-build-hardening/validation.md`)
 - Outcome: `cmake --preset default && cmake --build build && ctest` passes on local RTX 3060 box; missing-header compile errors fixed.
 - Proves: baseline compiles; math/crop/pose-delta utils correct.
-- Spec: `specs/2026-10-12-build-hardening/` Branch: `master` (in-tree, clean-start verified)
+- Spec: `specs/2026-10-12-build-hardening/` Branch: `main` (in-tree, clean-start verified)
 
 ## Phase 2 — Export + integration data path
 - Status: done (local + Brev T4 `fp-phase2-verify`, evidence in `specs/2026-10-12-export-integration/validation.md`)

@@ -1,6 +1,6 @@
 # Requirements — Phase 5 Real-Data Demos + YCB Accuracy Probe
 
-Spec: `specs/2026-10-13-real-data/requirements.md` · Branch: `master` · Roadmap: Phase 5
+Spec: `specs/2026-10-13-real-data/requirements.md` · Branch: `main` · Roadmap: Phase 5
 
 ## Goal
 Exercise the pipeline on real data: YCB-Video (BOP) gives RGB-D + meshes + K + GT poses for the first honest accuracy probe; the pexels clip gives real backgrounds for a renderer overlay demo.

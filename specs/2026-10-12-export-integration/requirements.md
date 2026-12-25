@@ -1,6 +1,6 @@
 # Requirements — Phase 2 Export + Integration Data Path
 
-Spec: `specs/2026-10-12-export-integration/requirements.md` · Branch: `master` · Roadmap: Phase 2
+Spec: `specs/2026-10-12-export-integration/requirements.md` · Branch: `main` · Roadmap: Phase 2
 
 ## Goal
 Make the two FoundationPose checkpoints producible as ONNX from the real `.pth` files with verified I/O, and prove the C++ backends load and run them (shapes + values), exposing the full end-to-end contract for Phase 3.

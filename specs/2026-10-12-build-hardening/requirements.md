@@ -1,6 +1,6 @@
 # Requirements — Phase 1 Build Hardening (ORT)
 
-Spec: `specs/2026-10-12-build-hardening/requirements.md` · Branch: `master` · Roadmap: Phase 1
+Spec: `specs/2026-10-12-build-hardening/requirements.md` · Branch: `main` · Roadmap: Phase 1
 
 ## Goal
 Make the default ONNX Runtime Release build compile warning-clean and keep the existing unit suite green, establishing the baseline for all later inference work.

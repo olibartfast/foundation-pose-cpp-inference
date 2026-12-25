@@ -1,6 +1,6 @@
 # Requirements — Phase 3 Six-Channel Contract + Renderer Policy
 
-Spec: `specs/2026-10-12-sixchan-renderer/requirements.md` · Branch: `master` · Roadmap: Phase 3
+Spec: `specs/2026-10-12-sixchan-renderer/requirements.md` · Branch: `main` · Roadmap: Phase 3
 
 ## Goal
 Make the C++ preprocessing emit exactly what the exported models consume (6-ch RGB + pose-relative XYZ), render at the input frame resolution, and prove it by enabling the full `register_pose` → `track` E2E test on real ONNX.

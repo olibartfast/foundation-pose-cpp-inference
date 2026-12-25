@@ -177,5 +177,11 @@ clang-tidy src/*.cpp -- -std=c++20
 pre-commit run --all-files   # clang-format + cppcheck
 ```
 
+---
+
+## Contributing
+
+This repository follows trunk-based development on `main`: short-lived `change/<slug>` and `fix/<slug>` branches, releases from tested trunk commits, and optional stabilization-only `release/<version>` branches. See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, release, feature-flag, and backport contract.
+
 ### Resources
 * https://bop.felk.cvut.cz/leaderboards/pose-estimation-unseen-bop23/core-datasets/

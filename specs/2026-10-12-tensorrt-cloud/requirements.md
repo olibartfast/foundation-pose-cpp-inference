@@ -1,6 +1,6 @@
 # Requirements — Phase 4 TensorRT Backend on Cloud GPU
 
-Spec: `specs/2026-10-12-tensorrt-cloud/requirements.md` · Branch: `master` · Roadmap: Phase 4
+Spec: `specs/2026-10-12-tensorrt-cloud/requirements.md` · Branch: `main` · Roadmap: Phase 4
 
 ## Goal
 Prove the TensorRT backend path end-to-end: it compiles against TRT 10.13, builds engines from the Phase-2 ONNX with dynamic batch, and passes the same acceptance (unit + backend + E2E) on a Brev L4 box.

@@ -116,6 +116,7 @@ cmake --build build --target run_tests
 
 ## Development Conventions
 
+- **Branching (Trunk-Based Development):** `main` is the single always-releasable trunk. Create short-lived `change/<slug>` (or `fix/<slug>`) branches from current verified `origin/main`, keep one small scoped change per branch and owner, and delete the branch after integration. Do not add a long-lived `develop` branch or nest change branches. Releases come from tested trunk commits and immutable tags; optional `release/<version>` branches are only for stabilization/backports, with trunk-first fixes cherry-picked in. See `CONTRIBUTING.md` for the full branch, release, feature-flag, and backport contract.
 - **Style:** Adheres to `.clang-format`. Use `clang-format -i src/**/*.cpp src/**/*.hpp` before committing.
 - **Linting:** `clang-tidy` is used for static analysis. A `pre-commit` configuration is provided for local automation.
 - **Error Handling:** Uses standard C++ exceptions for fatal errors and `std::optional` or return codes for recoverable states.

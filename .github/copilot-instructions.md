@@ -4,6 +4,10 @@
 
 C++ inference engine for [FoundationPose](https://github.com/NVlabs/FoundationPose) — a model-based 6DoF object pose estimation system from NVlabs. Given an RGB-D frame, an object mask, a 3D mesh of the object, and a camera intrinsic matrix **K**, it outputs a 4×4 pose matrix (object-in-camera). No Python runtime dependency. Follows the same patterns as [rf-detr-cpp-inference](https://github.com/olibartfast/rf-detr-cpp-inference).
 
+## Branching (Trunk-Based Development)
+
+`main` is the single always-releasable trunk. Work on short-lived `change/<slug>` (or `fix/<slug>`) branches based on current verified `origin/main`; keep one small scoped change and owner per branch, and delete branches after integration. Do not add a long-lived `develop` branch or merge one in-progress change branch into another. Releases are tagged from tested trunk commits; optional `release/<version>` branches are only for stabilization/backports, with fixes made on trunk first and cherry-picked in. See `CONTRIBUTING.md` for details.
+
 ## Build
 
 ```bash
