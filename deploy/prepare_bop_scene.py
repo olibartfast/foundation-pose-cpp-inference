@@ -35,7 +35,11 @@ def main() -> int:
     ap.add_argument("--obj", type=int, default=1)
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-frames", type=int, default=0,
-                    help="0 = all frames containing the object")
+                    help="0 = all selected frames containing the object")
+    ap.add_argument("--start-frame", type=int, default=0,
+                    help="First BOP frame index to include")
+    ap.add_argument("--end-frame", type=int, default=-1,
+                    help="Last BOP frame index to include (-1 = no limit)")
     ap.add_argument("--mask-source", choices=["mask", "mask_visib"], default="mask")
     args = ap.parse_args()
 
@@ -55,10 +59,14 @@ def main() -> int:
             if int(gt["obj_id"]) == args.obj:
                 frames.append((int(frame_key), idx, gt))
                 break
+    frames = [
+        item for item in frames
+        if item[0] >= args.start_frame and (args.end_frame < 0 or item[0] <= args.end_frame)
+    ]
     if args.max_frames > 0:
         frames = frames[: args.max_frames]
     if not frames:
-        raise SystemExit(f"No frames with obj {args.obj} in scene {args.scene}")
+        raise SystemExit(f"No frames with obj {args.obj} in selected range of scene {args.scene}")
 
     written = 0
     first_K = None
