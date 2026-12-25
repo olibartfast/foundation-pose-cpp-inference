@@ -7,9 +7,9 @@ build-trt/
 *.onnx
 *.trt
 *.engine
-data/*.png
-data/*.jpg
-data/*.ply
-data/*.obj
+**/*.png
+**/*.jpg
+**/*.ply
+**/*.obj
 !data/mesh.obj
 weights/
