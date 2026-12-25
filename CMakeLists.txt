@@ -96,7 +96,15 @@ if(USE_TENSORRT)
     set(TENSORRT_INCLUDE_DIR "${TRT_INSTALL_DIR}/include")
     set(TENSORRT_LIBRARY "${TRT_INSTALL_DIR}/lib/libnvinfer.so")
     set(TENSORRT_ONNX_PARSER "${TRT_INSTALL_DIR}/lib/libnvonnxparser.so")
-    find_library(CUDA_RUNTIME_LIBRARY cudart HINTS /usr/local/cuda/lib64 /usr/lib/x86_64-linux-gnu)
+    find_path(CUDA_INCLUDE_DIR cuda_runtime_api.h
+        HINTS /usr/local/cuda/include /usr/local/cuda-13/include
+              /usr/include /usr/include/aarch64-linux-gnu)
+    if(NOT CUDA_INCLUDE_DIR)
+        message(FATAL_ERROR "CUDA headers not found (cuda_runtime_api.h)")
+    endif()
+    find_library(CUDA_RUNTIME_LIBRARY cudart
+        HINTS /usr/local/cuda/lib64 /usr/local/cuda/targets/sbsa-linux/lib
+              /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu)
     if(NOT CUDA_RUNTIME_LIBRARY)
         message(FATAL_ERROR "CUDA runtime not found")
     endif()
@@ -205,7 +213,8 @@ if(USE_ONNX_RUNTIME)
 endif()
 
 if(USE_TENSORRT)
-    target_include_directories(fp_inference_lib SYSTEM PUBLIC "${TENSORRT_INCLUDE_DIR}")
+    target_include_directories(fp_inference_lib SYSTEM PUBLIC
+        "${TENSORRT_INCLUDE_DIR}" "${CUDA_INCLUDE_DIR}")
     target_compile_definitions(fp_inference_lib PUBLIC USE_TENSORRT)
     target_link_libraries(fp_inference_lib PUBLIC
         "${TENSORRT_LIBRARY}" "${TENSORRT_ONNX_PARSER}" "${CUDA_RUNTIME_LIBRARY}")
