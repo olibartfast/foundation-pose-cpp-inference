@@ -181,6 +181,21 @@ pre-commit run --all-files   # clang-format + cppcheck
 
 ## Demo apps
 
+These demo applications are intended to **reproduce the upstream
+FoundationPose demo video results** with the C++ inference engine:
+
+- Robotic application demo: `robot_mustard.mp4` — `demo_app` register-then-track
+  sequence with pose overlay (`demo_data/mustard0`, upstream `run_demo.py`).
+- AR application demo: `ar_maze_c.mp4` — pose-driven textured/depth-occluded
+  overlay via `overlay_app` (upstream AR scene assets are not published; this
+  is a reusable replacement AR scene driven by tracked poses).
+- Results on YCB-Video dataset: `ycbv_tracking_c.mp4` — multi-object
+  `Observation | GT | Ours` comparison via `deploy/ycbv_scene_demo.py`
+  (upstream `run_ycb_video.py` / keyframe evaluation).
+
+These demos are parity targets for the upstream demonstration results, not a
+new benchmark claim.
+
 ### Sequence tracking (robot / YCB-V demos)
 
 `demo_app` mirrors upstream `run_demo.py`: it reads a scene with `rgb/`,
