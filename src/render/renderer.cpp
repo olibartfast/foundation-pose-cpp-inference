@@ -275,10 +275,20 @@ void Renderer::init_gl() {
     init_attachments();
 }
 
+void Renderer::make_current() {
+    if (egl_display_ != nullptr && egl_context_ != nullptr && egl_surface_ != nullptr) {
+        auto *display = static_cast<EGLDisplay>(egl_display_);
+        auto *surface = static_cast<EGLSurface>(egl_surface_);
+        auto *context = static_cast<EGLContext>(egl_context_);
+        eglMakeCurrent(display, surface, surface, context);
+    }
+}
+
 void Renderer::ensure_size(int width, int height) {
     if (width == width_ && height == height_ && fbo_ != 0u) {
         return;
     }
+    make_current();
     width_ = width;
     height_ = height;
     glBindFramebuffer_fp(GL_FRAMEBUFFER, fbo_);
@@ -348,6 +358,7 @@ void Renderer::upload_texture(const Mesh &mesh, bool use_texture) {
 }
 
 void Renderer::upload_mesh(const Mesh &mesh, bool use_texture) {
+    make_current();
     if (vao_ != 0u) {
         glDeleteVertexArrays_fp(1, &vao_);
         vao_ = 0u;
@@ -435,6 +446,7 @@ static Eigen::Matrix4f make_projection(const std::array<float, 9> &K, int w, int
 void Renderer::render_batch_impl(const std::vector<Eigen::Matrix4f> &poses, const std::array<float, 9> &K,
                                  int src_width, int src_height, const std::vector<cv::Mat> *tf_to_crops,
                                  std::vector<cv::Mat> &rgb_out, std::vector<cv::Mat> &xyz_out) {
+    make_current();
     rgb_out.clear();
     xyz_out.clear();
     rgb_out.reserve(poses.size());
@@ -536,6 +548,7 @@ void Renderer::render_batch_crops(const std::vector<Eigen::Matrix4f> &poses, con
 }
 
 void Renderer::destroy() {
+    make_current();
     if (shader_program_ != 0u) {
         glDeleteProgram_fp(shader_program_);
     }

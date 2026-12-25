@@ -63,6 +63,7 @@ class Renderer {
   private:
     void init_egl();
     void init_gl();
+    void make_current();
     void init_attachments(); // (re)create FBO attachments for width_/height_
     void upload_texture(const Mesh &mesh, bool use_texture);
     void render_batch_impl(const std::vector<Eigen::Matrix4f> &poses, const std::array<float, 9> &K, int src_width,

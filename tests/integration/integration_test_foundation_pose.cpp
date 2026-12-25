@@ -133,6 +133,54 @@ TEST(FoundationPoseIntegration, RendererCropRendersCentredObject) {
     EXPECT_GT(center_rgb[0] + center_rgb[1] + center_rgb[2], 0);
 }
 
+// Two Renderer instances must keep their EGL contexts independent when used
+// interleaved (e.g. estimator refinement + dual-view visualization).
+TEST(FoundationPoseIntegration, RendererMultipleInstancesInterleaved) {
+    foundationpose::Mesh mesh;
+    const float h = 0.2f;
+    for (int i = 0; i < 8; ++i) {
+        mesh.vertices.push_back({(i & 1) ? h : -h, (i & 2) ? h : -h, (i & 4) ? h : -h});
+        mesh.normals.push_back({0.f, 0.f, -1.f});
+    }
+    static constexpr int faces[12][3] = {
+        {0, 1, 3}, {0, 3, 2}, {4, 6, 7}, {4, 7, 5}, {0, 4, 5}, {0, 5, 1},
+        {2, 3, 7}, {2, 7, 6}, {0, 2, 6}, {0, 6, 4}, {1, 5, 7}, {1, 7, 3},
+    };
+    for (const auto &f : faces) {
+        mesh.indices.push_back(static_cast<uint32_t>(f[0]));
+        mesh.indices.push_back(static_cast<uint32_t>(f[1]));
+        mesh.indices.push_back(static_cast<uint32_t>(f[2]));
+    }
+    mesh.diameter = foundationpose::compute_mesh_diameter(mesh.vertices, 1000);
+
+    foundationpose::Intrinsics K{300.f, 0.f, 80.f, 0.f, 300.f, 80.f, 0.f, 0.f, 1.f};
+    Eigen::Matrix4f pose = Eigen::Matrix4f::Identity();
+    pose(2, 3) = 0.8f;
+
+    foundationpose::Renderer first(160, 160);
+    foundationpose::Renderer second(160, 160);
+    first.upload_mesh(mesh);
+    second.upload_mesh(mesh);
+
+    const auto visible_pixels = [&](foundationpose::Renderer &renderer) {
+        std::vector<cv::Mat> rgb;
+        std::vector<cv::Mat> xyz;
+        renderer.render_batch({pose}, K, rgb, xyz);
+        int nonzero = 0;
+        for (int v = 0; v < xyz[0].rows; ++v) {
+            for (int u = 0; u < xyz[0].cols; ++u) {
+                if (xyz[0].at<cv::Vec3f>(v, u)[2] > 0.01f) {
+                    ++nonzero;
+                }
+            }
+        }
+        return nonzero;
+    };
+    EXPECT_GT(visible_pixels(first), 500);
+    EXPECT_GT(visible_pixels(second), 500);
+    EXPECT_GT(visible_pixels(first), 500);
+}
+
 // Real-ONNX backend integration test (requirements [R-3]).  Skips when the
 // exported models are not present, so the suite passes without them; runs
 // automatically once data/refiner.onnx and data/scorer.onnx have been produced
