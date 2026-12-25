@@ -214,6 +214,15 @@ Eigen::Matrix3f so3_exp_map(const Eigen::Vector3f &axis_angle) {
     return Eigen::AngleAxisf(angle, axis_angle / angle).toRotationMatrix();
 }
 
+Eigen::Vector3f decode_translation_delta(const Eigen::Vector3f &raw, const std::array<float, 3> &trans_normalizer,
+                                         bool normalize_xyz, float mesh_diameter) {
+    if (normalize_xyz) {
+        return raw * (mesh_diameter / 2.f);
+    }
+    return {std::tanh(raw.x()) * trans_normalizer[0], std::tanh(raw.y()) * trans_normalizer[1],
+            std::tanh(raw.z()) * trans_normalizer[2]};
+}
+
 std::vector<Eigen::Matrix4f> egocentric_delta_pose_to_pose(const std::vector<Eigen::Matrix4f> &poses,
                                                            const std::vector<Eigen::Vector3f> &trans_deltas,
                                                            const std::vector<Eigen::Matrix3f> &rot_mat_deltas) {

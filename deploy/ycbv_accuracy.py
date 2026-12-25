@@ -21,8 +21,13 @@ def load_mesh_metres(ply_path: Path, work: Path, obj_id: int) -> Path:
     out_path = work / f"obj_{obj_id:06d}_m.obj"
     if not out_path.exists():
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        m = trimesh.load(str(ply_path), force="mesh")
+        m = trimesh.load(str(ply_path), force="mesh", process=False)
         m.vertices = m.vertices / 1000.0  # mm -> m
+        tex_path = ply_path.with_suffix(".png")
+        if tex_path.exists() and getattr(m.visual, "uv", None) is not None:
+            from PIL import Image
+            m.visual = trimesh.visual.TextureVisuals(
+                uv=m.visual.uv, image=Image.open(tex_path).convert("RGB"))
         m.export(str(out_path))
     return out_path
 
@@ -44,6 +49,12 @@ def main():
     ap.add_argument("--obj", type=int, default=1)
     ap.add_argument("--frames", type=int, nargs="+", default=None)
     ap.add_argument("--work", default="data/ycbv/accuracy")
+    ap.add_argument("--refiner-config", default=None)
+    ap.add_argument("--scorer-config", default=None)
+    ap.add_argument("--views", type=int, default=6)
+    ap.add_argument("--inplane", type=int, default=180)
+    ap.add_argument("--reg-iters", type=int, default=2)
+    ap.add_argument("--batch-size", type=int, default=64)
     args = ap.parse_args()
 
     root = Path(args.root)
@@ -83,17 +94,24 @@ def main():
         cv2.imwrite(str(depth_dst), depth_mm)
         K = np.array(cam_all[str(f)]["cam_K"]).reshape(3, 3)
         pose_txt = work / f"pose_{f}.txt"
-        r = subprocess.run(
-            [args.app, "--mesh", str(mesh_m),
-             "--refiner", "data/refiner.onnx", "--scorer", "data/scorer.onnx",
-             "--rgb", str(scene / "rgb" / f"{f:06d}.png"),
-             "--depth", str(depth_dst),
-             "--mask", str(mask_dst),
-             "--fx", str(K[0, 0]), "--fy", str(K[1, 1]),
-             "--cx", str(K[0, 2]), "--cy", str(K[1, 2]),
-             "--views", "6", "--inplane", "180", "--reg-iters", "2",
-             "--output", str(pose_txt)],
-            capture_output=True, text=True, timeout=1800)
+        cmd = [
+            args.app, "--mesh", str(mesh_m),
+            "--refiner", "data/refiner.onnx", "--scorer", "data/scorer.onnx",
+            "--rgb", str(scene / "rgb" / f"{f:06d}.png"),
+            "--depth", str(depth_dst),
+            "--mask", str(mask_dst),
+            "--fx", str(K[0, 0]), "--fy", str(K[1, 1]),
+            "--cx", str(K[0, 2]), "--cy", str(K[1, 2]),
+            "--views", str(args.views), "--inplane", str(args.inplane),
+            "--reg-iters", str(args.reg_iters),
+            "--batch-size", str(args.batch_size),
+            "--output", str(pose_txt),
+        ]
+        if args.refiner_config:
+            cmd += ["--refiner-config", args.refiner_config]
+        if args.scorer_config:
+            cmd += ["--scorer-config", args.scorer_config]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         if r.returncode != 0 or not pose_txt.exists():
             print(f"{f:>6} {'FAIL':>9} {'':>8}  {r.stderr.strip().splitlines()[-1:]})")
             continue

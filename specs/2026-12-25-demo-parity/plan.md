@@ -30,5 +30,18 @@
 - [T-7] Add `deploy/prepare_bop_scene.py` to convert a BOP YCB-V scene/object
   to demo_app layout (mm→m mesh/depth, masks, K, GT poses).
 - [T-8] Build/test on CPU ORT + EGL software; smoke-test demo_app with dummy
-  ONNX models and overlay_app with synthetic textured cube; document blocked
-  real-data/GPU validation in validation.md.
+  ONNX models and overlay_app with synthetic textured cube.
+- [T-9] Real-asset validation: download upstream weights/demo_data via gdown
+  and YCB-V BOP subset via HuggingFace; export ONNX with CPU PyTorch; verify
+  actual `config.yml` values (`trans_normalizer=[0.02,0.02,0.05]`,
+  `rot_normalizer=0.34906585 rad`, `normalize_xyz=true`, scorer
+  `crop_ratio=1.1`), texture-bearing BOP mesh conversion, and multi-frame
+  registration accuracy vs GT.
+- [T-10] Step-5 performance: ORT hardware threads (`FP_ORT_THREADS`),
+  chunked refiner inference (`--batch-size`, removes full-240 OOM),
+  ROI 160×160 rendering, configurable TensorRT profile env
+  (`FP_TRT_MAX_BATCH` etc.), timing/FPS capture from demo_app.
+- [T-11] Render and inspect real demo artifacts on the available CPU:
+  `demo_app` Tracking overlay on mustard0, `overlay_app` pose-driven
+  depth-occluded AR clip, and `deploy/ycbv_scene_demo.py` Observation|GT|Ours
+  multi-object panels with GT error table.

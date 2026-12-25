@@ -18,15 +18,19 @@ struct RendererConfig {
 };
 
 struct RefinerConfig : RendererConfig {
-    std::array<float, 3> trans_normalizer{0.02f, 0.02f, 0.02f}; // per-axis, from config.yml
-    float rot_normalizer{20.0f};                                // degrees, from config.yml
+    // Pretrained 2023-10-28 RefineNet config.yml values (radians for rot).
+    std::array<float, 3> trans_normalizer{0.02f, 0.02f, 0.05f};
+    float rot_normalizer{0.3490658503988659f}; // radians, from config.yml
     std::string rot_rep{"axis_angle"};
-    bool normalize_xyz{false};
+    bool normalize_xyz{true};
     int iterations{5};
+    int inference_batch_size{64}; // chunk independent candidates to bound CPU/GPU memory
 };
 
 struct ScorerConfig : RendererConfig {
-    bool normalize_xyz{false};
+    // Pretrained 2024-01-11 ScoreNet config.yml uses crop_ratio 1.1.
+    ScorerConfig() { crop_ratio = 1.1f; }
+    bool normalize_xyz{true};
     int iterations{1}; // scorer is single-pass
 };
 

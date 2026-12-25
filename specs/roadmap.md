@@ -30,13 +30,13 @@ Status values: `idea` · `planned` · `in progress` · `done` · `blocked` · `d
 - Spec: `specs/2026-10-13-real-data/`
 
 ## Phase 6 — Demo parity + sequence demos
-- Status: in progress (parity fixes, demo_app, pose-driven overlay, BOP scene prep landed; real-model clip validation blocked by missing weights/demo_data/GPU)
-- Outcome: upstream-equivalent preprocessing/crop/pose/renderer path; C++ register→track demo app; sequence AR overlay with depth occlusion; BOP-to-demo converter.
-- Evidence: `specs/2026-12-25-demo-parity/validation.md` (unit/EGL/synthetic checks pass; real `mustard0`/YCB-V clips UNRUN).
+- Status: done (CPU ORT validation; GPU/TensorRT profile path remains hardware-gated)
+- Outcome: upstream-equivalent preprocessing/crop/pose/textured renderer path; C++ register→track/overlay demo app (mustard0 737-frame clip); depth-occluded AR overlay clip; YCB-V 3-frame full-default accuracy 0.89–1.02 cm / 4.8–5.9°; multi-object Observation|GT|Ours YCB-V demo; BOP scene prep/converter; chunked refiner + threaded ORT + ROI rendering performance path.
+- Evidence: `specs/2026-12-25-demo-parity/validation.md` (24 unit tests, 3 integration tests, ctest 2/2, real ONNX export parity, 3-frame YCB-V accuracy, generated clip metadata/errors).
 - Spec: `specs/2026-12-25-demo-parity/`
 
 ## Deferred / Revisit
 - [Tracking-loss recovery + scorer-gated re-init (needs Phase 2 E2E numbers first)]
-- [Real-model demo parity validation on GPU with downloaded FoundationPose weights + demo_data/YCB-V]
+- [TensorRT GPU validation of env-configurable batch profile (no GPU in Phase 6 environment)]
 
 _Revision: 2026-10-12 — initial roadmap, Phase 1 in progress_

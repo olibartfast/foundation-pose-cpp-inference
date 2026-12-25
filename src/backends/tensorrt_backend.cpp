@@ -2,20 +2,20 @@
 
 #include <NvInfer.h>
 #include <NvOnnxParser.h>
-#include <cuda_runtime_api.h>
-
 #include <cstdio>
+#include <cstdlib>
+#include <cuda_runtime_api.h>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace foundationpose::backend {
 
 // TensorRT logger
 class TRTLogger : public nvinfer1::ILogger {
-    void log(Severity severity, const char *msg) noexcept override
-    {
+    void log(Severity severity, const char *msg) noexcept override {
         if (severity <= Severity::kWARNING) {
             // Use stderr to avoid including iostream in the header
             std::fprintf(stderr, "[TRT] %s\n", msg);
@@ -29,32 +29,52 @@ struct TensorRtBackend::Impl {
     std::unique_ptr<nvinfer1::ICudaEngine> engine;
     std::unique_ptr<nvinfer1::IExecutionContext> context;
 
-    std::vector<void *> device_buffers; // GPU buffers for all bindings
-    std::vector<std::string> binding_names; // parallel to device_buffers
-    std::vector<std::vector<float>> output_host; // host-side output copies
+    std::vector<void *> device_buffers;                   // GPU buffers for all bindings
+    std::vector<std::string> binding_names;               // parallel to device_buffers
+    std::vector<std::vector<float>> output_host;          // host-side output copies
     std::vector<std::vector<int64_t>> output_base_shapes; // -1 marks the batch dim
     std::vector<size_t> output_indices;
 
     std::string input_a_name;
     std::string input_b_name;
     int64_t last_batch{1};
+    int64_t min_batch{1};
+    int64_t opt_batch{16};
+    int64_t max_batch{64};
 };
 
-// Dynamic-batch profile bounds (decision D-4, revised with evidence: a 6GB
-// card cannot time tactics for batch 256 — tactic workspace asked for >1GB).
-// max 64 covers all tested configs (E2E uses 12); full 240-pose defaults
-// need a bigger card.
-constexpr int64_t kTrtMinBatch = 1;
-constexpr int64_t kTrtOptBatch = 16;
-constexpr int64_t kTrtMaxBatch = 64;
+// Dynamic-batch profile bounds. Default max=64 matches the validated 6 GB
+// RTX 3060 profile (decision D-4); larger GPUs can build a profile that fits
+// the full 40x6=240 registration grid by setting FP_TRT_MAX_BATCH=256 (and
+// optionally FP_TRT_OPT_BATCH).
+static int64_t env_positive_int(const char *name, int64_t fallback) {
+    if (const char *raw = std::getenv(name); raw != nullptr) {
+        try {
+            const long long value = std::stoll(raw);
+            if (value > 0) {
+                return static_cast<int64_t>(value);
+            }
+        } catch (const std::exception &) {
+            // fall through to fallback
+        }
+    }
+    return fallback;
+}
 
-TensorRtBackend::TensorRtBackend() : impl_(std::make_unique<Impl>())
-{
+TensorRtBackend::TensorRtBackend() : impl_(std::make_unique<Impl>()) {
+    impl_->min_batch = env_positive_int("FP_TRT_MIN_BATCH", 1);
+    impl_->opt_batch = env_positive_int("FP_TRT_OPT_BATCH", 16);
+    impl_->max_batch = env_positive_int("FP_TRT_MAX_BATCH", 64);
+    if (impl_->opt_batch < impl_->min_batch) {
+        impl_->opt_batch = impl_->min_batch;
+    }
+    if (impl_->max_batch < impl_->opt_batch) {
+        impl_->max_batch = impl_->opt_batch;
+    }
     impl_->runtime.reset(nvinfer1::createInferRuntime(impl_->logger));
 }
 
-TensorRtBackend::~TensorRtBackend()
-{
+TensorRtBackend::~TensorRtBackend() {
     for (auto *ptr : impl_->device_buffers) {
         if (ptr != nullptr) {
             cudaFree(ptr);
@@ -63,11 +83,9 @@ TensorRtBackend::~TensorRtBackend()
 }
 
 std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &model_path,
-                                                   const std::vector<int64_t> & /*input_shape*/)
-{
+                                                 const std::vector<int64_t> & /*input_shape*/) {
     // Load serialised engine or build from ONNX
-    const std::filesystem::path engine_path = model_path.parent_path() /
-                                              (model_path.stem().string() + ".trt");
+    const std::filesystem::path engine_path = model_path.parent_path() / (model_path.stem().string() + ".trt");
 
     std::vector<char> engine_data;
 
@@ -76,18 +94,14 @@ std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &mo
         engine_data.resize(static_cast<size_t>(f.tellg()));
         f.seekg(0);
         f.read(engine_data.data(), static_cast<std::streamsize>(engine_data.size()));
-    }
-    else {
+    } else {
         // Build from ONNX
-        auto builder = std::unique_ptr<nvinfer1::IBuilder>(
-            nvinfer1::createInferBuilder(impl_->logger));
+        auto builder = std::unique_ptr<nvinfer1::IBuilder>(nvinfer1::createInferBuilder(impl_->logger));
         auto network = std::unique_ptr<nvinfer1::INetworkDefinition>(
             builder->createNetworkV2(0)); // TRT>=10: explicit batch is the only mode
-        auto parser = std::unique_ptr<nvonnxparser::IParser>(
-            nvonnxparser::createParser(*network, impl_->logger));
+        auto parser = std::unique_ptr<nvonnxparser::IParser>(nvonnxparser::createParser(*network, impl_->logger));
 
-        if (!parser->parseFromFile(model_path.c_str(),
-                                   static_cast<int>(nvinfer1::ILogger::Severity::kWARNING))) {
+        if (!parser->parseFromFile(model_path.c_str(), static_cast<int>(nvinfer1::ILogger::Severity::kWARNING))) {
             throw std::runtime_error("TensorRT: failed to parse ONNX: " + model_path.string());
         }
 
@@ -115,40 +129,36 @@ std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &mo
                 nvinfer1::Dims d = input_dims[k].second;
                 d.d[0] = static_cast<int32_t>(b);
                 if (!profile->setDimensions(input_dims[k].first.c_str(), sel, d)) {
-                    throw std::runtime_error("TensorRT: setDimensions failed for " +
-                                             input_dims[k].first);
+                    throw std::runtime_error("TensorRT: setDimensions failed for " + input_dims[k].first);
                 }
             };
-            set_batch(kTrtMinBatch, nvinfer1::OptProfileSelector::kMIN);
-            set_batch(kTrtOptBatch, nvinfer1::OptProfileSelector::kOPT);
-            set_batch(kTrtMaxBatch, nvinfer1::OptProfileSelector::kMAX);
+            set_batch(impl_->min_batch, nvinfer1::OptProfileSelector::kMIN);
+            set_batch(impl_->opt_batch, nvinfer1::OptProfileSelector::kOPT);
+            set_batch(impl_->max_batch, nvinfer1::OptProfileSelector::kMAX);
         }
         config->addOptimizationProfile(profile);
 
-        auto serialized = std::unique_ptr<nvinfer1::IHostMemory>(
-            builder->buildSerializedNetwork(*network, *config));
+        auto serialized = std::unique_ptr<nvinfer1::IHostMemory>(builder->buildSerializedNetwork(*network, *config));
         if (serialized == nullptr) {
             throw std::runtime_error("TensorRT: failed to build engine");
         }
 
         // Cache engine to disk
         std::ofstream of(engine_path, std::ios::binary);
-        of.write(static_cast<const char *>(serialized->data()),
-                 static_cast<std::streamsize>(serialized->size()));
+        of.write(static_cast<const char *>(serialized->data()), static_cast<std::streamsize>(serialized->size()));
 
         engine_data.assign(static_cast<const char *>(serialized->data()),
                            static_cast<const char *>(serialized->data()) + serialized->size());
     }
 
-    impl_->engine.reset(
-        impl_->runtime->deserializeCudaEngine(engine_data.data(), engine_data.size()));
+    impl_->engine.reset(impl_->runtime->deserializeCudaEngine(engine_data.data(), engine_data.size()));
     if (impl_->engine == nullptr) {
         throw std::runtime_error("TensorRT: failed to deserialise engine");
     }
     impl_->context.reset(impl_->engine->createExecutionContext());
 
     // Allocate device buffers sized for the MAX profile batch.
-    // Engine dims still carry -1 on dynamic axes — substitute kTrtMaxBatch.
+    // Engine dims still carry -1 on dynamic axes — substitute max_batch.
     const int n_bindings = impl_->engine->getNbIOTensors();
     impl_->device_buffers.resize(static_cast<size_t>(n_bindings), nullptr);
     impl_->binding_names.resize(static_cast<size_t>(n_bindings));
@@ -156,10 +166,11 @@ std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &mo
     impl_->output_base_shapes.clear();
     impl_->output_host.clear();
 
-    auto max_elems = [](const nvinfer1::Dims &dims) {
+    const int64_t max_batch = impl_->max_batch;
+    auto max_elems = [max_batch](const nvinfer1::Dims &dims) {
         size_t n = 1;
         for (int d = 0; d < dims.nbDims; ++d) {
-            const int64_t v = (dims.d[d] < 0) ? kTrtMaxBatch : dims.d[d];
+            const int64_t v = (dims.d[d] < 0) ? max_batch : dims.d[d];
             n *= static_cast<size_t>(v);
         }
         return n;
@@ -171,8 +182,7 @@ std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &mo
         impl_->binding_names[static_cast<size_t>(i)] = name;
         auto dims = impl_->engine->getTensorShape(name);
         const size_t n = max_elems(dims);
-        if (cudaMalloc(&impl_->device_buffers[static_cast<size_t>(i)], n * sizeof(float)) !=
-            cudaSuccess) {
+        if (cudaMalloc(&impl_->device_buffers[static_cast<size_t>(i)], n * sizeof(float)) != cudaSuccess) {
             throw std::runtime_error("TensorRT: cudaMalloc failed");
         }
 
@@ -184,12 +194,10 @@ std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &mo
             }
             impl_->output_base_shapes.push_back(shape);
             impl_->output_host.emplace_back(n, 0.f);
-        }
-        else if (input_seen == 0) {
+        } else if (input_seen == 0) {
             impl_->input_a_name = name;
             ++input_seen;
-        }
-        else if (input_seen == 1) {
+        } else if (input_seen == 1) {
             impl_->input_b_name = name;
             ++input_seen;
         }
@@ -208,15 +216,13 @@ std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &mo
     return in_shape;
 }
 
-void TensorRtBackend::run_inference(std::span<const float> input_A,
-                                     std::span<const float> input_B,
-                                     const std::vector<int64_t> &input_shape)
-{
+void TensorRtBackend::run_inference(std::span<const float> input_A, std::span<const float> input_B,
+                                    const std::vector<int64_t> &input_shape) {
     if (input_shape.size() != 4) {
         throw std::runtime_error("TensorRT: input_shape must be {B,C,H,W}");
     }
     const int64_t batch = input_shape[0];
-    if (batch < kTrtMinBatch || batch > kTrtMaxBatch) {
+    if (batch < impl_->min_batch || batch > impl_->max_batch) {
         throw std::runtime_error("TensorRT: batch outside profile range");
     }
 
@@ -241,16 +247,15 @@ void TensorRtBackend::run_inference(std::span<const float> input_A,
             input_b_idx = i;
         }
     }
-    if (cudaMemcpy(impl_->device_buffers[input_a_idx], input_A.data(),
-                   input_A.size_bytes(), cudaMemcpyHostToDevice) != cudaSuccess ||
-        cudaMemcpy(impl_->device_buffers[input_b_idx], input_B.data(),
-                   input_B.size_bytes(), cudaMemcpyHostToDevice) != cudaSuccess) {
+    if (cudaMemcpy(impl_->device_buffers[input_a_idx], input_A.data(), input_A.size_bytes(), cudaMemcpyHostToDevice) !=
+            cudaSuccess ||
+        cudaMemcpy(impl_->device_buffers[input_b_idx], input_B.data(), input_B.size_bytes(), cudaMemcpyHostToDevice) !=
+            cudaSuccess) {
         throw std::runtime_error("TensorRT: H2D copy failed");
     }
 
     for (size_t i = 0; i < impl_->binding_names.size(); ++i) {
-        impl_->context->setTensorAddress(impl_->binding_names[i].c_str(),
-                                         impl_->device_buffers[i]);
+        impl_->context->setTensorAddress(impl_->binding_names[i].c_str(), impl_->device_buffers[i]);
     }
     if (!impl_->context->executeV2(impl_->device_buffers.data())) {
         throw std::runtime_error("TensorRT: executeV2 failed");
@@ -264,28 +269,21 @@ void TensorRtBackend::run_inference(std::span<const float> input_A,
         for (const auto v : shape) {
             n *= static_cast<size_t>(v);
         }
-        if (cudaMemcpy(impl_->output_host[oi].data(),
-                       impl_->device_buffers[binding],
-                       n * sizeof(float),
+        if (cudaMemcpy(impl_->output_host[oi].data(), impl_->device_buffers[binding], n * sizeof(float),
                        cudaMemcpyDeviceToHost) != cudaSuccess) {
             throw std::runtime_error("TensorRT: D2H copy failed");
         }
     }
 }
 
-size_t TensorRtBackend::get_output_count() const
-{
-    return impl_->output_host.size();
-}
+size_t TensorRtBackend::get_output_count() const { return impl_->output_host.size(); }
 
-void TensorRtBackend::get_output_data(size_t output_index, float *data, size_t size)
-{
+void TensorRtBackend::get_output_data(size_t output_index, float *data, size_t size) {
     const auto &src = impl_->output_host.at(output_index);
     std::copy(src.begin(), src.begin() + static_cast<ptrdiff_t>(size), data);
 }
 
-std::vector<int64_t> TensorRtBackend::get_output_shape(size_t output_index) const
-{
+std::vector<int64_t> TensorRtBackend::get_output_shape(size_t output_index) const {
     auto shape = impl_->output_base_shapes.at(output_index);
     for (auto &v : shape) {
         if (v < 0) {
@@ -295,9 +293,6 @@ std::vector<int64_t> TensorRtBackend::get_output_shape(size_t output_index) cons
     return shape;
 }
 
-std::unique_ptr<InferenceBackend> create_tensorrt_backend()
-{
-    return std::make_unique<TensorRtBackend>();
-}
+std::unique_ptr<InferenceBackend> create_tensorrt_backend() { return std::make_unique<TensorRtBackend>(); }
 
 } // namespace foundationpose::backend

@@ -41,24 +41,47 @@ std::map<std::string, std::string> parse_flat_yaml(const std::filesystem::path &
         throw std::runtime_error("Cannot open config file: " + path.string());
     }
     std::map<std::string, std::string> values;
+    std::string last_key;
     std::string line;
     while (std::getline(ifs, line)) {
-        if (line.empty() || line.front() == ' ' || line.front() == '\t' || line.front() == '#') {
-            continue;
-        }
         const auto hash = line.find('#');
         if (hash != std::string::npos) {
             line = line.substr(0, hash);
         }
-        line = trim(line);
-        const auto colon = line.find(':');
+        const std::string trimmed = trim(line);
+        if (trimmed.empty()) {
+            continue;
+        }
+        if (trimmed.rfind("- ", 0) == 0) {
+            // Block sequence item belonging to the preceding empty-valued key
+            // (OmegaConf emits e.g. input_resize:\n- 160\n- 160).
+            if (!last_key.empty()) {
+                const std::string item = trim(trimmed.substr(2));
+                if (!values[last_key].empty()) {
+                    values[last_key] += ", ";
+                }
+                values[last_key] += item;
+            }
+            continue;
+        }
+        if (line.front() == ' ' || line.front() == '\t') {
+            continue; // nested mapping not used by supported top-level keys
+        }
+        const auto colon = trimmed.find(':');
         if (colon == std::string::npos) {
             continue;
         }
-        const std::string key = trim(line.substr(0, colon));
-        const std::string value = trim(line.substr(colon + 1));
-        if (!key.empty() && !value.empty()) {
+        const std::string key = trim(trimmed.substr(0, colon));
+        const std::string value = trim(trimmed.substr(colon + 1));
+        if (key.empty()) {
+            continue;
+        }
+        if (value.empty()) {
+            values[key] = "";
+            last_key = key;
+        } else {
             values[key] = value;
+            last_key.clear();
         }
     }
     return values;
@@ -67,7 +90,7 @@ std::map<std::string, std::string> parse_flat_yaml(const std::filesystem::path &
 float parse_float(const std::string &raw, const std::string &key) {
     std::string s = unquote(raw);
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (s == "inf" || s == "+inf" || s == ".inf") {
+    if (s == "inf" || s == "+inf" || s == ".inf" || s == "infinity" || s == "+infinity") {
         return std::numeric_limits<float>::infinity();
     }
     try {

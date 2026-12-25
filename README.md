@@ -213,6 +213,13 @@ If you have the upstream checkpoint `config.yml` files, pass them with
 `--refiner-config <path> --scorer-config <path>` so normalizers, crop ratio,
 resize, and `normalize_xyz` are not assumed.
 
+Refiner candidates are processed in bounded chunks (`--batch-size`, default 64)
+so the default 240-hypothesis registration fits in memory. ONNX Runtime uses
+all CPU threads by default; override with `FP_ORT_THREADS=<n>`. For TensorRT,
+the dynamic-batch profile defaults to max 64 (validated on 6 GB); on a larger
+GPU set `FP_TRT_MAX_BATCH=256` (and optionally `FP_TRT_OPT_BATCH=64`) and
+delete the cached `data/*.trt` engine so it rebuilds with the new profile.
+
 ### Pose-driven AR overlay
 
 ```bash
@@ -226,8 +233,24 @@ resize, and `normalize_xyz` are not assumed.
 ```
 
 Without `--depth-dir` the mesh is alpha-blended; with it, rendered pixels behind
-observed scene depth are occluded. The legacy scripted/fixed-pose `--video`
-mode remains available.
+observed scene depth are occluded. `--untextured` renders grey shaded meshes
+(useful for GT-vs-estimate visualizations). The legacy scripted/fixed-pose
+`--video` mode remains available.
+
+### YCB-V multi-object comparison (Observation | GT | Ours)
+
+```bash
+python3 deploy/ycbv_scene_demo.py \
+  --bop-root data/ycbv/ycbv --scene 48 --frames 1 36 47 \
+  --refiner-config weights/2023-10-28-18-33-37/config.yml \
+  --scorer-config weights/2024-01-11-20-02-45/config.yml \
+  --out data/ycbv_scene_demo.mp4
+```
+
+The script converts BOP meshes with their diffuse textures, runs
+`inference_app` per object/mask, renders GT and estimated meshes through
+`overlay_app --untextured`, and writes an `Observation | GT | Ours` video in
+the upstream `ycbv_tracking_c.mp4` panel format.
 
 ---
 

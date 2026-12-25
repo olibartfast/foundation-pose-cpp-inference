@@ -67,9 +67,9 @@ std::vector<cv::Mat> warp_perspective_batch(const cv::Mat &src, const std::vecto
 /**
  * Build a 6-channel (B, 6, H, W) float32 tensor for one batch of crops.
  * Channel layout: R, G, B (normalised 0–1), X, Y, Z where XYZ is translated
- * by the candidate pose (metres) to match the FoundationPose Python input
- * convention (`xyz_map - pose_translation`, `normalize_xyz=False`).
- * If normalize_xyz is true, the translated XYZ is divided by mesh_radius.
+ * by the candidate pose in metres. When normalize_xyz is true, it matches
+ * upstream transform_depth_to_xyzmap: scale by 2/mesh_diameter and zero pixels
+ * whose original Z < 0.001 m or whose scaled |coord| >= 2 (background mask).
  *
  * @param rgb_crops   One (H, W, 3) crop per pose (CV_8UC3 or CV_32FC3 BGR).
  * @param xyz_crops   One (H, W, 3) CV_32FC3 xyz map crop per pose.

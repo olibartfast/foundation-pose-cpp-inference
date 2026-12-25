@@ -32,11 +32,16 @@ uniform mat4 uCrop;  // clip-space crop/ROI transform (identity for full frame)
 out vec3 vPosCam;   // position in camera space (CV convention, metres)
 out vec3 vNormal;
 out vec2 vUV;
+out float vDiffuse;
 
 void main() {
     vec4 posCam = uMV * vec4(aPos, 1.0);
     vPosCam  = posCam.xyz;
-    vNormal  = mat3(uMV) * aNormal;
+    vec3 n = normalize(mat3(uMV) * aNormal);
+    vNormal  = n;
+    // Upstream nvdiffrast_render computes diffuse intensity per vertex and
+    // interpolates it across the triangle (light_dir_neg = -Z, clip [0,1]).
+    vDiffuse = max(dot(n, normalize(vec3(0.0, 0.0, -1.0))), 0.0);
     vUV      = aUV;
     gl_Position = uCrop * uP * uMVgl * vec4(aPos, 1.0);
 }
@@ -49,6 +54,7 @@ static const char *kFragmentShader = R"(
 in vec3 vPosCam;
 in vec3 vNormal;
 in vec2 vUV;
+in float vDiffuse;
 
 uniform sampler2D uTex;
 
@@ -57,12 +63,9 @@ layout(location = 1) out vec4 fragXYZ;
 
 void main() {
     vec3 base = texture(uTex, vUV).rgb;
-    // Upstream nvdiffrast_render: light_dir=(0,0,1), light_dir_neg=-light_dir,
-    // ambient=0.8, diffuse=0.5, light_color=base texture colour.
-    vec3 L = normalize(vec3(0.0, 0.0, -1.0));
-    vec3 N = normalize(vNormal);
-    float diff = max(dot(N, L), 0.0);
-    vec3 color = base * 0.8 + base * diff * 0.5;
+    // Upstream nvdiffrast_render: ambient=0.8, diffuse=0.5,
+    // light_color=base texture colour, diffuse interpolated from vertices.
+    vec3 color = base * 0.8 + base * vDiffuse * 0.5;
 
     fragRGB = vec4(clamp(color, 0.0, 1.0), 1.0);
     fragXYZ = vec4(vPosCam, 1.0);
@@ -326,8 +329,8 @@ void Renderer::init_attachments() {
     glEnable(GL_DEPTH_TEST);
 }
 
-void Renderer::upload_texture(const Mesh &mesh) {
-    const bool use_mesh_texture = mesh.has_texture() && mesh.uvs.size() == mesh.vertices.size();
+void Renderer::upload_texture(const Mesh &mesh, bool use_texture) {
+    const bool use_mesh_texture = use_texture && mesh.has_texture() && mesh.uvs.size() == mesh.vertices.size();
     const int tex_w = use_mesh_texture ? mesh.texture_width : 1;
     const int tex_h = use_mesh_texture ? mesh.texture_height : 1;
     std::vector<uint8_t> fallback_rgb{128, 128, 128};
@@ -344,7 +347,7 @@ void Renderer::upload_texture(const Mesh &mesh) {
     has_texture_ = use_mesh_texture;
 }
 
-void Renderer::upload_mesh(const Mesh &mesh) {
+void Renderer::upload_mesh(const Mesh &mesh, bool use_texture) {
     if (vao_ != 0u) {
         glDeleteVertexArrays_fp(1, &vao_);
         vao_ = 0u;
@@ -406,7 +409,7 @@ void Renderer::upload_mesh(const Mesh &mesh) {
     n_indices_ = static_cast<int>(mesh.indices.size());
     n_vertices_ = static_cast<int>(mesh.vertices.size());
     (void)n_vertices_;
-    upload_texture(mesh);
+    upload_texture(mesh, use_texture);
     glBindVertexArray_fp(0);
 }
 

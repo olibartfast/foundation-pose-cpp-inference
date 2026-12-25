@@ -37,9 +37,11 @@ struct Mesh {
 Mesh load_mesh(const std::filesystem::path &path);
 
 /**
- * Compute the diameter of the mesh (max pairwise distance, estimated by sampling).
+ * Compute the diameter of the mesh (max pairwise distance). Matches upstream
+ * FoundationPose's n_sample=10000: all vertices for meshes up to 10k vertices,
+ * deterministic sampling above that.
  */
-float compute_mesh_diameter(const std::vector<Eigen::Vector3f> &vertices, int n_sample = 1000);
+float compute_mesh_diameter(const std::vector<Eigen::Vector3f> &vertices, int n_sample = 10000);
 
 /**
  * Voxel-downsample vertices (returns subset of vertices).

@@ -113,6 +113,11 @@ def main() -> int:
     if isinstance(mesh, trimesh.Scene):
         mesh = mesh.dump(concatenate=True)
     mesh.vertices = mesh.vertices * 1e-3  # BOP models are millimetres
+    tex_path = root / "models" / f"obj_{args.obj:06d}.png"
+    if tex_path.exists() and getattr(mesh.visual, "uv", None) is not None:
+        from PIL import Image
+        tex_image = Image.open(tex_path).convert("RGB")
+        mesh.visual = trimesh.visual.TextureVisuals(uv=mesh.visual.uv, image=tex_image)
     mesh.export(str(out / "mesh.obj"))
 
     print(f"Wrote {written} frames to {out}")

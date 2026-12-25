@@ -224,12 +224,28 @@ std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops, con
                 const cv::Vec3f &pixel = rgb_f.at<cv::Vec3f>(v, u);
                 const cv::Vec3f &xyz_p = xyz.at<cv::Vec3f>(v, u);
                 const size_t base = static_cast<size_t>(b * C * H * W + v * W + u);
-                tensor[base] = pixel[2];                                 // R (OpenCV is BGR)
-                tensor[base + chw] = pixel[1];                           // G
-                tensor[base + 2 * chw] = pixel[0];                       // B
-                tensor[base + 3 * chw] = (xyz_p[0] - t.x()) * xyz_scale; // X
-                tensor[base + 4 * chw] = (xyz_p[1] - t.y()) * xyz_scale; // Y
-                tensor[base + 5 * chw] = (xyz_p[2] - t.z()) * xyz_scale; // Z
+                tensor[base] = pixel[2];           // R (OpenCV is BGR)
+                tensor[base + chw] = pixel[1];     // G
+                tensor[base + 2 * chw] = pixel[0]; // B
+
+                const bool invalid_z = xyz_p[2] < 0.001f;
+                float x = xyz_p[0] - t.x();
+                float y = xyz_p[1] - t.y();
+                float z = xyz_p[2] - t.z();
+                if (normalize_xyz) {
+                    x *= xyz_scale;
+                    y *= xyz_scale;
+                    z *= xyz_scale;
+                    const bool out_of_bounds = std::abs(x) >= 2.f || std::abs(y) >= 2.f || std::abs(z) >= 2.f;
+                    if (invalid_z || out_of_bounds) {
+                        x = 0.f;
+                        y = 0.f;
+                        z = 0.f;
+                    }
+                }
+                tensor[base + 3 * chw] = x;
+                tensor[base + 4 * chw] = y;
+                tensor[base + 5 * chw] = z;
             }
         }
     }

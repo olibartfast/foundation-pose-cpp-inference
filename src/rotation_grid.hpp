@@ -50,6 +50,15 @@ Eigen::Vector3f guess_translation(const cv::Mat &depth, const cv::Mat &mask, con
 Eigen::Matrix3f so3_exp_map(const Eigen::Vector3f &axis_angle);
 
 /**
+ * Decode RefineNet's raw trans output exactly like upstream
+ * predict_pose_refine:
+ *  - normalize_xyz == false: tanh(raw) * trans_normalizer
+ *  - normalize_xyz == true:  raw * (mesh_diameter / 2)
+ */
+Eigen::Vector3f decode_translation_delta(const Eigen::Vector3f &raw, const std::array<float, 3> &trans_normalizer,
+                                         bool normalize_xyz, float mesh_diameter);
+
+/**
  * Apply a refiner pose delta matching upstream FoundationPose:
  * rotation is pre-multiplied (rot_mat_delta @ old_R), while translation delta
  * is added directly in camera coordinates (old_t + trans_delta).

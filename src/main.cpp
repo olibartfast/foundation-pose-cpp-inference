@@ -22,7 +22,8 @@ static void print_usage(const char *prog) {
               << "  [--scorer-config <p>]  Optional checkpoint config.yml for scorer\n"
               << "  [--views <n>]         Icosphere viewpoints (default 40)\n"
               << "  [--inplane <deg>]     In-plane step degrees (default 60)\n"
-              << "  [--reg-iters <n>]     Register refine iterations (default 5)\n";
+              << "  [--reg-iters <n>]     Register refine iterations (default 5)\n"
+              << "  [--batch-size <n>]    Refiner inference chunk size (default 64)\n";
 }
 
 int main(int argc, char **argv) {
@@ -42,6 +43,7 @@ int main(int argc, char **argv) {
     int min_n_views = 40;
     int inplane_step = 60;
     int reg_iters = 5;
+    int refiner_batch_size = 64;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg{argv[i]};
@@ -83,6 +85,8 @@ int main(int argc, char **argv) {
             inplane_step = std::stoi(next());
         } else if (arg == "--reg-iters") {
             reg_iters = std::stoi(next());
+        } else if (arg == "--batch-size") {
+            refiner_batch_size = std::stoi(next());
         } else {
             std::cerr << "Unknown argument: " << arg << "\n";
             print_usage(argv[0]);
@@ -124,6 +128,7 @@ int main(int argc, char **argv) {
         cfg.min_n_views = min_n_views;
         cfg.inplane_step = inplane_step;
         cfg.register_refine_iter = reg_iters;
+        cfg.refiner.inference_batch_size = refiner_batch_size;
         foundationpose::load_refiner_config_file(refiner_config_path, cfg.refiner);
         foundationpose::load_scorer_config_file(scorer_config_path, cfg.scorer);
         foundationpose::FoundationPoseEstimator estimator(refiner_path, scorer_path, mesh_path, cfg);

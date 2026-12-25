@@ -27,7 +27,9 @@ applications needed to reproduce upstream `robot_mustard.mp4`,
   160×160 ROI rendering, texture + ambient/diffuse rendering, mesh-centre
   coordinate transform, refiner pose-delta translation semantics, iteration
   propagation, symmetry-aware rotation clustering, optional checkpoint
-  `config.yml` loading (including per-axis `trans_normalizer`).
+  `config.yml` loading (including per-axis `trans_normalizer`, radian
+  `rot_normalizer`, block-list YAML values, and `normalize_xyz=true`
+  background/out-of-bounds masking).
 - [R-2] **Deterministic correctness gates:** unit parity fixtures for every
   R-1 fix plus an EGL crop render smoke test; existing integration tests must
   remain green/skip without ONNX assets.
@@ -36,10 +38,16 @@ applications needed to reproduce upstream `robot_mustard.mp4`,
   `ob_in_cam/<id>.txt`, draw 3D bbox + XYZ axes, write overlay MP4, print
   register/track latency.
 - [R-4] **YCB-V + AR runners:** offline BOP-to-demo-scene converter
-  (`deploy/prepare_bop_scene.py`) and pose-driven sequence mode for
-  `overlay_app` with optional depth-aware occlusion and textured rendering.
+  (`deploy/prepare_bop_scene.py`, including BOP diffuse texture assignment),
+  multi-object `Observation | GT | Ours` demo (`deploy/ycbv_scene_demo.py`),
+  and pose-driven sequence mode for `overlay_app` with optional depth-aware
+  occlusion and textured/untextured rendering.
 - [R-5] **Performance path:** renderer avoids full-resolution readback + warp
-  for inference crops; ROI rendering at 160×160; demo app reports frame timing.
+  for inference crops; ROI rendering at 160×160; ORT intra-op threads
+  configurable (`FP_ORT_THREADS`, default hardware concurrency); bounded
+  refiner batch chunks (`--batch-size`, default 64) keep 240-hypothesis
+  registration under memory limits; TRT profile bounds configurable via
+  env; demo app reports register/track timing and FPS.
 
 ## Out of Scope / Explicitly Deferred
 - Live segmentation/mask discovery for arbitrary scenes (demo data provides
@@ -47,10 +55,10 @@ applications needed to reproduce upstream `robot_mustard.mp4`,
 - Exact AR-maze scene assets (not shipped upstream; replacement AR scene uses
   tracked poses + depth occlusion).
 - TensorRT engines on GPUs with < profile batch 240; larger-GPU profile tuning
-  remains a hardware-specific validation step.
-- Real-model absolute accuracy sign-off: requires upstream checkpoints/demo
-  data and Python/GPU oracle not present in this workspace (recorded in
-  validation as UNRUN/blocked, never claimed as passing).
+  remains a hardware-specific validation step (env-configured bounds shipped;
+  no NVIDIA GPU in validation environment).
+- Exact upstream AR maze scene capture (not published); replacement AR overlay
+  uses tracked demo poses with depth occlusion.
 
 ## Constraints
 - No Python at inference time; `deploy/prepare_bop_scene.py` is offline data

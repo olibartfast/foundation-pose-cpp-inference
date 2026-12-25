@@ -26,7 +26,7 @@ class Renderer {
     Renderer &operator=(Renderer &&) = delete;
 
     /** Upload mesh to GPU buffers. Call once after loading the mesh. */
-    void upload_mesh(const Mesh &mesh);
+    void upload_mesh(const Mesh &mesh, bool use_texture = true);
 
     /**
      * Ensure the framebuffer matches the input frame size, recreating the
@@ -63,7 +63,7 @@ class Renderer {
     void init_egl();
     void init_gl();
     void init_attachments(); // (re)create FBO attachments for width_/height_
-    void upload_texture(const Mesh &mesh);
+    void upload_texture(const Mesh &mesh, bool use_texture);
     void render_batch_impl(const std::vector<Eigen::Matrix4f> &poses, const std::array<float, 9> &K, int src_width,
                            int src_height, const std::vector<cv::Mat> *tf_to_crops, std::vector<cv::Mat> &rgb_out,
                            std::vector<cv::Mat> &xyz_out);

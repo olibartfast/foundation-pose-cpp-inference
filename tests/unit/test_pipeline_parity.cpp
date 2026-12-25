@@ -119,6 +119,21 @@ TEST(PoseDeltaParity, AddsTranslationInCameraFrame) {
     EXPECT_TRUE(got_r.isApprox(rot_delta * R0, 1e-5f));
 }
 
+TEST(PoseDeltaParity, DecodesTranslationWithNormalizeXyzBranch) {
+    const std::array<float, 3> tn{0.02f, 0.02f, 0.05f};
+    const Eigen::Vector3f raw{0.3f, -0.4f, 0.5f};
+    // normalize_xyz=false: tanh(raw)*normalizer componentwise.
+    const Eigen::Vector3f legacy = decode_translation_delta(raw, tn, false, 0.2f);
+    EXPECT_NEAR(legacy.x(), std::tanh(0.3f) * 0.02f, 1e-6f);
+    EXPECT_NEAR(legacy.y(), std::tanh(-0.4f) * 0.02f, 1e-6f);
+    EXPECT_NEAR(legacy.z(), std::tanh(0.5f) * 0.05f, 1e-6f);
+    // normalize_xyz=true: raw output * mesh_radius (no tanh / normalizer).
+    const Eigen::Vector3f normalized = decode_translation_delta(raw, tn, true, 0.2f);
+    EXPECT_NEAR(normalized.x(), 0.3f * 0.1f, 1e-6f);
+    EXPECT_NEAR(normalized.y(), -0.4f * 0.1f, 1e-6f);
+    EXPECT_NEAR(normalized.z(), 0.5f * 0.1f, 1e-6f);
+}
+
 // --- Center coordinate conversion matches upstream pose @ T(-center) ---
 
 TEST(CenterTransformParity, MapsCenteredPoseBackToOriginalMeshCoordinates) {
@@ -175,6 +190,28 @@ TEST(RotationGridParity, ClustersSmallRotationsAndUsesSymmetries) {
     EXPECT_EQ(sym_clustered.size(), 1u);
 }
 
+TEST(BuildInputTensorParity, NormalizeXYZMasksBackgroundAndOutOfBounds) {
+    cv::Mat rgb(1, 3, CV_8UC3, cv::Scalar(0, 0, 0));
+    cv::Mat xyz(1, 3, CV_32FC3);
+    xyz.at<cv::Vec3f>(0, 0) = {1.f, 2.f, 3.f}; // relative (0.5,1,1.5): valid
+    xyz.at<cv::Vec3f>(0, 1) = {0.f, 0.f, 0.f}; // background: invalid Z
+    xyz.at<cv::Vec3f>(0, 2) = {3.f, 2.f, 3.f}; // relative X=2.5 >= 2: masked
+    const std::vector<Eigen::Vector3f> t{Eigen::Vector3f{0.5f, 1.f, 1.5f}};
+    const auto ten = build_input_tensor({rgb}, {xyz}, t, 2.0f, true);
+    ASSERT_EQ(ten.size(), 18u);
+    // NCHW B=1, C=6, H=1, W=3 -> channel stride 3.
+    EXPECT_FLOAT_EQ(ten[9], 0.5f);
+    EXPECT_FLOAT_EQ(ten[12], 1.0f);
+    EXPECT_FLOAT_EQ(ten[15], 1.5f);
+    // Background pixel (offset 1) and out-of-bounds pixel (offset 2) are zero.
+    EXPECT_FLOAT_EQ(ten[9 + 1], 0.f);
+    EXPECT_FLOAT_EQ(ten[12 + 1], 0.f);
+    EXPECT_FLOAT_EQ(ten[15 + 1], 0.f);
+    EXPECT_FLOAT_EQ(ten[9 + 2], 0.f);
+    EXPECT_FLOAT_EQ(ten[12 + 2], 0.f);
+    EXPECT_FLOAT_EQ(ten[15 + 2], 0.f);
+}
+
 // --- Checkpoint config.yml loading ---
 
 TEST(ConfigIOParity, ParsesRefinerAndScorerConfigs) {
@@ -183,11 +220,17 @@ TEST(ConfigIOParity, ParsesRefinerAndScorerConfigs) {
     const auto refiner_yml = dir / "refiner_config.yml";
     {
         std::ofstream ofs(refiner_yml);
-        ofs << "input_resize: [160, 160]\n"
+        ofs << "input_resize:\n"
+            << "- 160\n"
+            << "- 160\n"
+            << "zfar: 'Infinity'\n"
             << "crop_ratio: 1.25\n"
-            << "normalize_xyz: false\n"
-            << "trans_normalizer: [0.03, 0.04, 0.05]\n"
-            << "rot_normalizer: 15.0\n"
+            << "normalize_xyz: true\n"
+            << "trans_normalizer:\n"
+            << "- 0.03\n"
+            << "- 0.04\n"
+            << "- 0.05\n"
+            << "rot_normalizer: 0.3490658503988659\n"
             << "trans_rep: tracknet\n"
             << "rot_rep: axis_angle\n"
             << "use_normal: false\n"
@@ -200,7 +243,9 @@ TEST(ConfigIOParity, ParsesRefinerAndScorerConfigs) {
     EXPECT_FLOAT_EQ(rcfg.trans_normalizer[0], 0.03f);
     EXPECT_FLOAT_EQ(rcfg.trans_normalizer[1], 0.04f);
     EXPECT_FLOAT_EQ(rcfg.trans_normalizer[2], 0.05f);
-    EXPECT_FLOAT_EQ(rcfg.rot_normalizer, 15.0f);
+    EXPECT_FLOAT_EQ(rcfg.rot_normalizer, 0.3490658503988659f);
+    EXPECT_TRUE(rcfg.normalize_xyz);
+    EXPECT_TRUE(std::isinf(rcfg.zfar));
 
     ScorerConfig scfg;
     ASSERT_TRUE(load_scorer_config_file(refiner_yml, scfg));

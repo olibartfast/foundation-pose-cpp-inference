@@ -36,9 +36,10 @@ void print_usage(const char *prog) {
               << "  [--depth-tolerance <m>]   Occlusion tolerance (default 0.02)\n"
               << "  [--cam-k <path>]          Camera K text file (3x3 row-major)\n"
               << "  [--fx --fy --cx --cy]     Camera intrinsics if no cam_k\n"
-              << "  [--frames <n>]            Max frames (default 100 for video mode)\n"
+              << "  [--frames <n>]            Max frames (video default 100; sequence all)\n"
               << "  [--fps <n>]               Output FPS (default 30 sequence / source video)\n"
-              << "  [--blend <0..1>]          Render opacity (default 0.65)\n";
+              << "  [--blend <0..1>]          Render opacity (default 0.65)\n"
+              << "  [--untextured]            Use grey shaded mesh (visualization)\n";
 }
 
 std::string lower_ext(const fs::path &p) {
@@ -146,11 +147,12 @@ int main(int argc, char **argv) {
     float fy = 800.f;
     float cx = -1.f;
     float cy = -1.f;
-    int max_frames = 100;
+    int max_frames = 0; // 0 = all sequence frames; video mode defaults to 100
     double fps = 0.0;
     double depth_scale = 0.001;
     float depth_tol = 0.02f;
     float blend = 0.65f;
+    bool untextured = false;
 
     try {
         for (int i = 1; i < argc; ++i) {
@@ -185,6 +187,8 @@ int main(int argc, char **argv) {
                 depth_tol = std::stof(next());
             } else if (arg == "--blend") {
                 blend = std::stof(next());
+            } else if (arg == "--untextured") {
+                untextured = true;
             } else if (arg == "--pose") {
                 pose_path = next();
             } else if (arg == "--fx") {
@@ -270,8 +274,9 @@ int main(int argc, char **argv) {
                 fps = (src_fps > 0.0) ? src_fps : 25.0;
             }
             int n = 0;
+            const int video_limit = max_frames > 0 ? max_frames : 100;
             cv::Mat frame;
-            while (n < max_frames && cap.read(frame)) {
+            while (n < video_limit && cap.read(frame)) {
                 rgb_pool.push_back(frame.clone());
                 ++n;
             }
@@ -288,7 +293,7 @@ int main(int argc, char **argv) {
         }
 
         foundationpose::Renderer renderer(src_w, src_h);
-        renderer.upload_mesh(mesh);
+        renderer.upload_mesh(mesh, !untextured);
 
         cv::VideoWriter writer(output_path.string(), cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, {src_w, src_h});
         if (!writer.isOpened()) {
