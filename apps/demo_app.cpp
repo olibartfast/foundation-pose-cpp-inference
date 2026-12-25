@@ -6,6 +6,7 @@
 #include <foundationpose/config_io.hpp>
 #include <foundationpose/foundation_pose_estimator.hpp>
 #include <foundationpose/mesh.hpp>
+#include <foundationpose/renderer.hpp>
 
 #include <Eigen/LU>
 #include <algorithm>
@@ -17,6 +18,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <opencv2/opencv.hpp>
 #include <sstream>
@@ -53,7 +55,8 @@ void print_usage(const char *prog) {
               << "  [--batch-size <n>]     Refiner inference chunk size (default 64)\n"
               << "  [--stats]              Burn timing/accuracy statistics into the video\n"
               << "  [--label <text>]       Title shown in the statistics panel\n"
-              << "  [--gt-poses <dir>]    Optional GT poses dir (default: <scene>/gt_poses)\n";
+              << "  [--gt-poses <dir>]    Optional GT poses dir (default: <scene>/gt_poses)\n"
+              << "  [--dual-view]          Side-by-side video: camera overlay | rendered mesh\n";
 }
 
 std::string lower_ext(const fs::path &p) {
@@ -279,6 +282,7 @@ int main(int argc, char **argv) {
     bool write_video = true;
     bool save_frames = false;
     bool show_stats = false;
+    bool dual_view = false;
     int max_frames = 0;
     double fps = 30.0;
     double depth_scale = 0.001;
@@ -356,6 +360,8 @@ int main(int argc, char **argv) {
                 label = next();
             } else if (arg == "--gt-poses") {
                 gt_poses_dir = next();
+            } else if (arg == "--dual-view") {
+                dual_view = true;
             } else {
                 std::cerr << "Unknown argument: " << arg << "\n";
                 print_usage(argv[0]);
@@ -411,6 +417,7 @@ int main(int argc, char **argv) {
 
         const size_t total =
             max_frames > 0 ? std::min(rgb_files.size(), static_cast<size_t>(max_frames)) : rgb_files.size();
+        std::unique_ptr<foundationpose::Renderer> view_renderer;
         cv::VideoWriter writer;
         bool writer_open = false;
         double track_ms_total = 0.0;
@@ -504,6 +511,25 @@ int main(int argc, char **argv) {
                         << ", " << pose(2, 3) << "] m";
                     lines.push_back(oss.str());
                     draw_stats_panel(vis, lines);
+                }
+                if (dual_view) {
+                    if (!view_renderer) {
+                        view_renderer = std::make_unique<foundationpose::Renderer>(rgb.cols, rgb.rows);
+                        view_renderer->upload_mesh(mesh_for_viz, true);
+                    }
+                    Eigen::Matrix4f to_centered = Eigen::Matrix4f::Identity();
+                    to_centered.topRightCorner<3, 1>() = mesh_for_viz.center;
+                    const Eigen::Matrix4f pose_centered = pose * to_centered;
+                    std::vector<cv::Mat> rgb_renders;
+                    std::vector<cv::Mat> xyz_renders;
+                    view_renderer->render_batch({pose_centered}, K, rgb_renders, xyz_renders);
+                    cv::Mat rendered_bgr;
+                    cv::cvtColor(rgb_renders[0], rendered_bgr, cv::COLOR_RGB2BGR);
+                    cv::Mat right = cv::Mat::zeros(rgb.rows, rgb.cols, CV_8UC3);
+                    rendered_bgr.copyTo(right);
+                    cv::Mat combined;
+                    cv::hconcat(vis, right, combined);
+                    vis = combined;
                 }
                 if (save_frames) {
                     cv::imwrite((output_dir / "track_vis" / (id + ".png")).string(), vis);

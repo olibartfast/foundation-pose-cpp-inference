@@ -293,7 +293,10 @@ observed scene depth are occluded. `--untextured` renders grey shaded meshes
 Both `demo_app` and `overlay_app` accept `--stats` to burn a statistics panel
 into the output video (frame progress, registration/tracking or render timings
 and FPS; `demo_app` also shows translation/rotation error when a `gt_poses/`
-directory is present) and `--label <text>` to set the panel title.
+directory is present) and `--label <text>` to set the panel title. `demo_app`
+also accepts `--dual-view` to write a side-by-side video matching the upstream
+tracking demo layout: camera frame with pose overlay on the left and the
+rendered object mesh on a black background on the right.
 
 ### YCB-V multi-object comparison (Observation | GT | Ours)
 
