@@ -1,4 +1,4 @@
-#include "mesh.hpp"
+#include <foundationpose/mesh.hpp>
 
 #include <algorithm>
 #include <assimp/Importer.hpp>

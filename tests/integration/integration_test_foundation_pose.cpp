@@ -1,6 +1,6 @@
-#include "foundation_pose_estimator.hpp"
-#include "processing_utils.hpp"
-#include "renderer.hpp"
+#include <foundationpose/foundation_pose_estimator.hpp>
+#include <foundationpose/processing_utils.hpp>
+#include <foundationpose/renderer.hpp>
 
 #include <Eigen/LU>
 #include <cmath>
@@ -11,7 +11,7 @@
 #include <vector>
 
 #ifdef USE_ONNX_RUNTIME
-#include "backends/onnx_runtime_backend.hpp"
+#include <backends/onnx_runtime_backend.hpp>
 #endif
 
 // Integration tests require model files and sample data in data/.

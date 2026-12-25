@@ -77,6 +77,25 @@ Finally, move the generated `.onnx` files to your `data/` directory or update yo
 
 ---
 
+## Project layout
+
+```
+include/foundationpose/       Public API headers (backends/ for inference backend interfaces)
+src/core/                     Estimator and config I/O
+src/pose/                     Pose preprocessing and rotation-grid utilities
+src/geometry/                 Mesh loading and bounding box computation
+src/render/                   Headless EGL renderer
+src/models/                   RefineNet / ScoreNet wrappers
+src/backends/                 ONNX Runtime and TensorRT backend implementations
+apps/                         inference_app, demo_app, overlay_app entry points
+tests/{unit,integration,benchmark}/  GoogleTest suites and optional benchmarks
+cmake/Dependencies.cmake      Third-party dependency configuration
+deploy/                       Python model export and dataset helpers
+specs/                        Feature specs and validation evidence
+```
+
+---
+
 ## Build
 
 ```bash
@@ -96,7 +115,9 @@ Optional CMake flags:
 |---|---|---|
 | `-DWERROR=ON` | OFF | Treat warnings as errors |
 | `-DSANITIZERS=ON` | OFF | Enable ASan + UBSan |
-| `-DBENCHMARKS=ON` | OFF | Build Google Benchmark targets |
+| `-DBENCHMARKS=ON` | OFF | Build Google Benchmark targets (requires tests) |
+| `-DFOUNDATIONPOSE_BUILD_APPS=ON/OFF` | ON top-level | Build `inference_app`, `demo_app`, and `overlay_app` |
+| `-DFOUNDATIONPOSE_BUILD_TESTS=ON/OFF` | ON top-level | Build tests/benchmarks and fetch GoogleTest (defaults OFF as a subproject) |
 
 ---
 
@@ -172,8 +193,8 @@ Tests live in `tests/unit/`, `tests/integration/`, and `tests/benchmark/`.
 ## Lint / Format
 
 ```bash
-clang-format -i src/**/*.cpp src/**/*.hpp
-clang-tidy src/*.cpp -- -std=c++20
+find include src apps tests -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format -i {} +
+clang-tidy src/**/*.cpp apps/*.cpp -- -std=c++20 -Iinclude
 pre-commit run --all-files   # clang-format + cppcheck
 ```
 

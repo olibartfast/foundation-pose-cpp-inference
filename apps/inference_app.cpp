@@ -1,5 +1,5 @@
-#include "config_io.hpp"
-#include "foundation_pose_estimator.hpp"
+#include <foundationpose/config_io.hpp>
+#include <foundationpose/foundation_pose_estimator.hpp>
 
 #include <filesystem>
 #include <fstream>

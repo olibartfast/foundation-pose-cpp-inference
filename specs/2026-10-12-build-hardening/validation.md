@@ -11,7 +11,7 @@ cd build && ctest --output-on-failure
 
 - [ ] [V-1] Configure + build (R-1): `cmake --preset default && cmake --build build` exits 0.
 - [ ] [V-2] Unit suite (R-2): `cd build && ctest --output-on-failure` green; `unit_tests` lists ≥8 TESTs.
-- [ ] [V-3] Header self-containment (R-3): `git diff --stat` touches only `src/*.cpp`, `src/*.hpp` (renderer header if leak fix), no logic lines besides pi/leak.
+- [ ] [V-3] Header self-containment (R-3): `git diff --stat` touches only `src/**/*.cpp`, `src/**/*.hpp`, `include/foundationpose/**/*.hpp` (renderer header if leak fix), no logic lines besides pi/leak.
 - [ ] [V-4] No-behaviour-change (R-4): `git diff` shows includes + `M_PI`→`numbers::pi` + leak-handle only.
 
 ## Manual Checks

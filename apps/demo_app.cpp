@@ -3,9 +3,9 @@
 // first frame with a mask, tracks every subsequent frame, writes per-frame
 // poses, and renders a 3D-bounding-box + XYZ-axes overlay video.
 
-#include "config_io.hpp"
-#include "foundation_pose_estimator.hpp"
-#include "mesh.hpp"
+#include <foundationpose/config_io.hpp>
+#include <foundationpose/foundation_pose_estimator.hpp>
+#include <foundationpose/mesh.hpp>
 
 #include <Eigen/LU>
 #include <algorithm>

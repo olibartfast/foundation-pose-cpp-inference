@@ -1,4 +1,4 @@
-#include "config_io.hpp"
+#include <foundationpose/config_io.hpp>
 
 #include <algorithm>
 #include <cctype>

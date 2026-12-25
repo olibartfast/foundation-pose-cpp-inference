@@ -1,6 +1,11 @@
 #pragma once
 
-#include "inference_backend.hpp"
+#include <foundationpose/backends/inference_backend.hpp>
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <vector>
 
 namespace foundationpose::backend {
 

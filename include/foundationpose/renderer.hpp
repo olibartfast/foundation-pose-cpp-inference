@@ -1,8 +1,9 @@
 #pragma once
 
-#include "mesh.hpp"
+#include <foundationpose/mesh.hpp>
 
 #include <Eigen/Core>
+#include <array>
 #include <opencv2/opencv.hpp>
 #include <vector>
 

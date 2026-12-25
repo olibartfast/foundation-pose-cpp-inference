@@ -1,7 +1,7 @@
-#include "foundation_pose_estimator.hpp"
+#include <foundationpose/foundation_pose_estimator.hpp>
 
-#include "processing_utils.hpp"
-#include "rotation_grid.hpp"
+#include <foundationpose/processing_utils.hpp>
+#include <pose/rotation_grid.hpp>
 
 #include <algorithm>
 #include <stdexcept>

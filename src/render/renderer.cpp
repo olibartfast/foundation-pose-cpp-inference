@@ -1,4 +1,4 @@
-#include "renderer.hpp"
+#include <foundationpose/renderer.hpp>
 
 #define GL_GLEXT_PROTOTYPES 1
 #include <EGL/egl.h>

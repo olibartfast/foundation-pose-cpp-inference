@@ -117,7 +117,7 @@ cmake --build build --target run_tests
 ## Development Conventions
 
 - **Branching (Trunk-Based Development):** `main` is the single always-releasable trunk. Create short-lived `change/<slug>` (or `fix/<slug>`) branches from current verified `origin/main`, keep one small scoped change per branch and owner, and delete the branch after integration. Do not add a long-lived `develop` branch or nest change branches. Releases come from tested trunk commits and immutable tags; optional `release/<version>` branches are only for stabilization/backports, with trunk-first fixes cherry-picked in. See `CONTRIBUTING.md` for the full branch, release, feature-flag, and backport contract.
-- **Style:** Adheres to `.clang-format`. Use `clang-format -i src/**/*.cpp src/**/*.hpp` before committing.
+- **Style:** Adheres to `.clang-format`. Format `include/`, `src/`, `apps/`, and `tests/` (`find include src apps tests -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format -i {} +`) before committing.
 - **Linting:** `clang-tidy` is used for static analysis. A `pre-commit` configuration is provided for local automation.
 - **Error Handling:** Uses standard C++ exceptions for fatal errors and `std::optional` or return codes for recoverable states.
 - **Warnings:** Compiled with high warning levels (`-Wall -Wextra -Wpedantic`). Treat warnings as errors with `-DWERROR=ON`.
@@ -127,11 +127,16 @@ cmake --build build --target run_tests
 
 | Path | Description |
 |---|---|
-| `src/foundation_pose_estimator.hpp` | Primary public API for registration and tracking. |
-| `src/backends/inference_backend.hpp` | Strategy interface for inference engines. |
-| `src/config.hpp` | Pipeline parameters (iterations, normalizers, thresholds). |
-| `src/processing_utils.hpp` | Core image processing and tensor preparation logic. |
-| `src/renderer.hpp` | Headless EGL rendering implementation. |
-| `src/mesh.hpp` | 3D mesh loading and bounding box computation. |
-| `CMakeLists.txt` | Build configuration and dependency management. |
+| `include/foundationpose/foundation_pose_estimator.hpp` | Primary public API for registration and tracking. |
+| `include/foundationpose/backends/inference_backend.hpp` | Strategy interface for inference engines. |
+| `include/foundationpose/config.hpp` | Pipeline parameters (iterations, normalizers, thresholds). |
+| `include/foundationpose/processing_utils.hpp` | Core image processing and tensor preparation logic. |
+| `include/foundationpose/renderer.hpp` | Headless EGL rendering interface. |
+| `include/foundationpose/mesh.hpp` | 3D mesh loading and bounding box computation. |
+| `src/core/` | Estimator and config I/O. |
+| `src/pose/` | Depth/tensor preprocessing and rotation-grid utilities. |
+| `src/geometry/`, `src/render/`, `src/models/`, `src/backends/` | Component implementations. |
+| `apps/` | `inference_app`, `demo_app`, `overlay_app` entry points. |
+| `tests/{unit,integration,benchmark}/` | GoogleTest suites and optional benchmarks. |
+| `CMakeLists.txt`, `cmake/Dependencies.cmake` | Build targets and dependency setup. |
 | `CMakePresets.json` | Pre-configured build environments. |

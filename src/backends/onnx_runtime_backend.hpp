@@ -1,10 +1,13 @@
 #pragma once
 
-#include "inference_backend.hpp"
+#include <foundationpose/backends/inference_backend.hpp>
 
 #include <onnxruntime_cxx_api.h>
 
+#include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
 

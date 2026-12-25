@@ -1,7 +1,7 @@
-#include "pose_refiner.hpp"
+#include <foundationpose/pose_refiner.hpp>
 
-#include "processing_utils.hpp"
-#include "rotation_grid.hpp"
+#include <foundationpose/processing_utils.hpp>
+#include <pose/rotation_grid.hpp>
 
 #include <algorithm>
 #include <cmath>

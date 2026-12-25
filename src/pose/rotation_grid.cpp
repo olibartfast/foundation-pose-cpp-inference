@@ -1,6 +1,6 @@
-#include "rotation_grid.hpp"
+#include <pose/rotation_grid.hpp>
 
-#include "config.hpp"
+#include <foundationpose/config.hpp>
 
 #include <algorithm>
 #include <cmath>

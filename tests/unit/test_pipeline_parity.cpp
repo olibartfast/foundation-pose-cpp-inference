@@ -1,8 +1,8 @@
-#include "config_io.hpp"
-#include "foundation_pose_estimator.hpp"
-#include "mesh.hpp"
-#include "processing_utils.hpp"
-#include "rotation_grid.hpp"
+#include <foundationpose/config_io.hpp>
+#include <foundationpose/foundation_pose_estimator.hpp>
+#include <foundationpose/mesh.hpp>
+#include <foundationpose/processing_utils.hpp>
+#include <pose/rotation_grid.hpp>
 
 #include <Eigen/Geometry>
 #include <cmath>

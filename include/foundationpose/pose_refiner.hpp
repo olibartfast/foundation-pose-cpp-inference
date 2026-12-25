@@ -1,13 +1,15 @@
 #pragma once
 
-#include "backends/inference_backend.hpp"
-#include "config.hpp"
-#include "mesh.hpp"
-#include "renderer.hpp"
+#include <foundationpose/backends/inference_backend.hpp>
+#include <foundationpose/config.hpp>
+#include <foundationpose/mesh.hpp>
+#include <foundationpose/renderer.hpp>
 
 #include <Eigen/Core>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <opencv2/opencv.hpp>
 #include <vector>
 
 namespace foundationpose {

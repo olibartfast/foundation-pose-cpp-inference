@@ -1,13 +1,14 @@
 #pragma once
 
-#include "config.hpp"
-#include "mesh.hpp"
-#include "pose_refiner.hpp"
-#include "pose_scorer.hpp"
-#include "renderer.hpp"
+#include <foundationpose/config.hpp>
+#include <foundationpose/mesh.hpp>
+#include <foundationpose/pose_refiner.hpp>
+#include <foundationpose/pose_scorer.hpp>
+#include <foundationpose/renderer.hpp>
 
 #include <Eigen/Core>
 #include <filesystem>
+#include <opencv2/opencv.hpp>
 #include <optional>
 
 namespace foundationpose {

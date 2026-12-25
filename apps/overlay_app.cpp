@@ -4,9 +4,9 @@
 //  2) Pose-driven sequence overlay (`--rgb-dir`, `--poses-dir`, optional
 //     `--depth-dir` for depth-aware occlusion) using textured rendering.
 
-#include "config.hpp"
-#include "mesh.hpp"
-#include "renderer.hpp"
+#include <foundationpose/config.hpp>
+#include <foundationpose/mesh.hpp>
+#include <foundationpose/renderer.hpp>
 
 #include <Eigen/Geometry>
 #include <algorithm>

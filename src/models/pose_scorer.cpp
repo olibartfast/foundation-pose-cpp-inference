@@ -1,6 +1,6 @@
-#include "pose_scorer.hpp"
+#include <foundationpose/pose_scorer.hpp>
 
-#include "processing_utils.hpp"
+#include <foundationpose/processing_utils.hpp>
 
 namespace foundationpose {
 

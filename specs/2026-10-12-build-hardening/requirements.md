@@ -25,11 +25,11 @@ Make the default ONNX Runtime Release build compile warning-clean and keep the e
 - Third-party includes stay `SYSTEM`; backend guards unchanged.
 
 ## Dependencies
-- Codebase: `src/*.cpp/.hpp`, `src/backends/*`, `tests/unit/test_processing_utils.cpp` (existing 8 TESTs).
+- Codebase: `include/foundationpose/**/*.hpp`, `src/**/*.cpp`, `src/**/*.hpp`, `apps/*.cpp`, `tests/unit/test_processing_utils.cpp` (existing 8 TESTs).
 - External: OpenCV, EGL, Eigen/Assimp/GTest via CMake FetchContent; ORT 1.21.0 auto-download.
 
 ## Context
-- Finding (audit 2026-10-12): full pipeline coded; `export_onnx.py:18-61` stubbed; integration test DISABLED; no TODO/FIXME in `src/`.
+- Finding (audit 2026-10-12): full pipeline coded; `export_onnx.py:18-61` stubbed; integration test DISABLED; no TODO/FIXME in `include/` or `src/`.
 - Inference: `render_batch()` projects with full-res K but FBO is 160×160 — flagged, deferred to Phase 3.
 
 ## Assumptions & Open Questions

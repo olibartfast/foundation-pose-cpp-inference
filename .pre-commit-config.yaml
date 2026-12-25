@@ -16,4 +16,6 @@ repos:
           - --suppress=unmatchedSuppression
           - --error-exitcode=1
           - -I
+          - include
+          - -I
           - src

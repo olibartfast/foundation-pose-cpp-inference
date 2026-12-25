@@ -1,4 +1,4 @@
-#include "inference_backend.hpp"
+#include <foundationpose/backends/inference_backend.hpp>
 #include <stdexcept>
 
 namespace foundationpose::backend {
