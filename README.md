@@ -287,8 +287,10 @@ delete the cached `data/*.trt` engine so it rebuilds with the new profile.
 
 Without `--depth-dir` the mesh is alpha-blended; with it, rendered pixels behind
 observed scene depth are occluded. `--untextured` renders grey shaded meshes
-(useful for GT-vs-estimate visualizations). The legacy scripted/fixed-pose
-`--video` mode remains available.
+(useful for GT-vs-estimate visualizations). For virtual-object AR demos, pass a
+different mesh with `--mesh-scale <s>` and `--blend 1.0`; add
+`--inset-original` to draw the unmodified camera view in a red-bordered inset
+bottom-right. The legacy scripted/fixed-pose `--video` mode remains available.
 
 Both `demo_app` and `overlay_app` accept `--stats` to burn a statistics panel
 into the output video (frame progress, registration/tracking or render timings

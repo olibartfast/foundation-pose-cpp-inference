@@ -42,6 +42,8 @@ void print_usage(const char *prog) {
               << "  [--frames <n>]            Max frames (video default 100; sequence all)\n"
               << "  [--fps <n>]               Output FPS (default 30 sequence / source video)\n"
               << "  [--blend <0..1>]          Render opacity (default 0.65)\n"
+              << "  [--mesh-scale <s>]        Scale virtual mesh around object centre (default 1.0)\n"
+              << "  [--inset-original]        Draw original camera view inset (bottom-right)\n"
               << "  [--untextured]            Use grey shaded mesh (visualization)\n"
               << "  [--stats]                 Burn timing statistics into the video\n"
               << "  [--label <text>]          Title shown in the statistics panel\n";
@@ -137,6 +139,34 @@ cv::Mat load_depth_metres(const fs::path &path, double depth_scale) {
     return depth;
 }
 
+void draw_original_inset(cv::Mat &frame, const cv::Mat &original) {
+    if (frame.empty() || original.empty()) {
+        return;
+    }
+    const int inset_w = std::max(120, static_cast<int>(0.34 * static_cast<double>(frame.cols)));
+    const int inset_h = std::max(90, static_cast<int>(inset_w * static_cast<double>(frame.rows) /
+                                                     static_cast<double>(frame.cols)));
+    const int margin = 10;
+    const int x = frame.cols - inset_w - margin;
+    const int y = frame.rows - inset_h - margin;
+    if (x < 0 || y < 0) {
+        return;
+    }
+    cv::Mat resized;
+    cv::resize(original, resized, {inset_w, inset_h});
+    resized.copyTo(frame(cv::Rect(x, y, inset_w, inset_h)));
+    cv::rectangle(frame, cv::Rect(x - 2, y - 2, inset_w + 4, inset_h + 4), cv::Scalar(0, 0, 255), 3);
+    int baseline = 0;
+    constexpr double text_scale = 0.55;
+    const std::string text = "Original";
+    const cv::Size text_size = cv::getTextSize(text, cv::FONT_HERSHEY_SIMPLEX, text_scale, 1, &baseline);
+    const int tx = x + inset_w - text_size.width - 8;
+    const int ty = y + inset_h - baseline - 6;
+    cv::putText(frame, text, {tx, ty}, cv::FONT_HERSHEY_SIMPLEX, text_scale, cv::Scalar(0, 0, 0), 3, cv::LINE_AA);
+    cv::putText(frame, text, {tx, ty}, cv::FONT_HERSHEY_SIMPLEX, text_scale, cv::Scalar(255, 255, 255), 1,
+                cv::LINE_AA);
+}
+
 void draw_stats_panel(cv::Mat &img, const std::vector<std::string> &lines) {
     if (img.empty() || lines.empty()) {
         return;
@@ -187,8 +217,10 @@ int main(int argc, char **argv) {
     double depth_scale = 0.001;
     float depth_tol = 0.02f;
     float blend = 0.65f;
+    float mesh_scale = 1.0f;
     bool untextured = false;
     bool show_stats = false;
+    bool inset_original = false;
     std::string label;
 
     try {
@@ -224,6 +256,10 @@ int main(int argc, char **argv) {
                 depth_tol = std::stof(next());
             } else if (arg == "--blend") {
                 blend = std::stof(next());
+            } else if (arg == "--mesh-scale") {
+                mesh_scale = std::stof(next());
+            } else if (arg == "--inset-original") {
+                inset_original = true;
             } else if (arg == "--untextured") {
                 untextured = true;
             } else if (arg == "--stats") {
@@ -264,6 +300,11 @@ int main(int argc, char **argv) {
         }
 
         foundationpose::Mesh mesh = foundationpose::load_mesh(mesh_path);
+        if (mesh_scale != 1.0f) {
+            for (auto &v : mesh.vertices) {
+                v *= mesh_scale;
+            }
+        }
         foundationpose::Intrinsics K = load_intrinsics(cam_k_path, fx, fy, cx, cy);
 
         std::vector<cv::Mat> rgb_pool;
@@ -352,6 +393,10 @@ int main(int argc, char **argv) {
             if (frame.empty()) {
                 throw std::runtime_error("Empty RGB frame at index " + std::to_string(n));
             }
+            cv::Mat original_frame;
+            if (inset_original) {
+                original_frame = frame.clone();
+            }
 
             Eigen::Matrix4f pose = Eigen::Matrix4f::Identity();
             if (sequence_mode) {
@@ -402,6 +447,9 @@ int main(int argc, char **argv) {
             const auto frame_t1 = std::chrono::steady_clock::now();
             const double frame_ms = std::chrono::duration<double, std::milli>(frame_t1 - frame_t0).count();
             render_ms_total += frame_ms;
+            if (inset_original) {
+                draw_original_inset(frame, original_frame);
+            }
             if (show_stats) {
                 std::vector<std::string> lines;
                 if (!label.empty()) {
