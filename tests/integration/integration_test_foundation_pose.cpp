@@ -1,11 +1,12 @@
 #include "foundation_pose_estimator.hpp"
+#include "processing_utils.hpp"
+#include "renderer.hpp"
 
 #include <Eigen/LU>
-#include <gtest/gtest.h>
-
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <gtest/gtest.h>
 #include <random>
 #include <vector>
 
@@ -30,21 +31,15 @@
 // NOTE: the onnx model paths are resolved relative to the current working
 // directory, which ctest sets to the repository root for these tests.
 
-static bool sample_data_present(const std::filesystem::path &data)
-{
-    return std::filesystem::exists(data / "refiner.onnx") &&
-           std::filesystem::exists(data / "scorer.onnx") &&
-           std::filesystem::exists(data / "mesh.obj") &&
-           std::filesystem::exists(data / "rgb.png") &&
-           std::filesystem::exists(data / "depth.png") &&
-           std::filesystem::exists(data / "mask.png");
+static bool sample_data_present(const std::filesystem::path &data) {
+    return std::filesystem::exists(data / "refiner.onnx") && std::filesystem::exists(data / "scorer.onnx") &&
+           std::filesystem::exists(data / "mesh.obj") && std::filesystem::exists(data / "rgb.png") &&
+           std::filesystem::exists(data / "depth.png") && std::filesystem::exists(data / "mask.png");
 }
 
-static bool is_rigid(const Eigen::Matrix4f &pose)
-{
+static bool is_rigid(const Eigen::Matrix4f &pose) {
     const Eigen::Matrix3f R = pose.topLeftCorner<3, 3>();
-    return (R * R.transpose()).isApprox(Eigen::Matrix3f::Identity(), 1e-3f) &&
-           std::abs(R.determinant() - 1.f) < 1e-3f;
+    return (R * R.transpose()).isApprox(Eigen::Matrix3f::Identity(), 1e-3f) && std::abs(R.determinant() - 1.f) < 1e-3f;
 }
 
 // Full register -> track end-to-end on real ONNX (requirements [R-3]).
@@ -53,8 +48,7 @@ static bool is_rigid(const Eigen::Matrix4f &pose)
 // fraction of the CPU cost. Asserts wiring-level rigidity only: with an
 // untextured renderer and synthetic inputs the absolute pose is not expected
 // to be accurate (texture support is Deferred).
-TEST(FoundationPoseIntegration, RegisterAndTrackOnSampleData)
-{
+TEST(FoundationPoseIntegration, RegisterAndTrackOnSampleData) {
     const std::filesystem::path data{"data"};
     if (!sample_data_present(data)) {
         GTEST_SKIP() << "data/ sample files or exported ONNX absent; run "
@@ -66,8 +60,7 @@ TEST(FoundationPoseIntegration, RegisterAndTrackOnSampleData)
     cfg.inplane_step = 180;
     cfg.register_refine_iter = 2;
     cfg.track_refine_iter = 1;
-    foundationpose::FoundationPoseEstimator est(
-        data / "refiner.onnx", data / "scorer.onnx", data / "mesh.obj", cfg);
+    foundationpose::FoundationPoseEstimator est(data / "refiner.onnx", data / "scorer.onnx", data / "mesh.obj", cfg);
 
     cv::Mat rgb = cv::imread((data / "rgb.png").string(), cv::IMREAD_COLOR);
     cv::Mat depth_raw = cv::imread((data / "depth.png").string(), cv::IMREAD_ANYDEPTH);
@@ -88,18 +81,68 @@ TEST(FoundationPoseIntegration, RegisterAndTrackOnSampleData)
     EXPECT_TRUE(is_rigid(tracked));
 }
 
+// Renderer crop smoke test: validates direct ROI rendering path (no models
+// required) and catches crop-transform/projection regressions.
+TEST(FoundationPoseIntegration, RendererCropRendersCentredObject) {
+    foundationpose::Mesh mesh;
+    const float h = 0.2f;
+    for (int i = 0; i < 8; ++i) {
+        mesh.vertices.push_back({(i & 1) ? h : -h, (i & 2) ? h : -h, (i & 4) ? h : -h});
+        mesh.normals.push_back({0.f, 0.f, -1.f});
+    }
+    static constexpr int faces[12][3] = {
+        {0, 1, 3}, {0, 3, 2}, {4, 6, 7}, {4, 7, 5}, {0, 4, 5}, {0, 5, 1},
+        {2, 3, 7}, {2, 7, 6}, {0, 2, 6}, {0, 6, 4}, {1, 5, 7}, {1, 7, 3},
+    };
+    for (const auto &f : faces) {
+        mesh.indices.push_back(static_cast<uint32_t>(f[0]));
+        mesh.indices.push_back(static_cast<uint32_t>(f[1]));
+        mesh.indices.push_back(static_cast<uint32_t>(f[2]));
+    }
+    mesh.diameter = foundationpose::compute_mesh_diameter(mesh.vertices, 1000);
+
+    foundationpose::Renderer renderer(160, 160);
+    renderer.upload_mesh(mesh);
+    foundationpose::Intrinsics K{300.f, 0.f, 160.f, 0.f, 300.f, 120.f, 0.f, 0.f, 1.f};
+    Eigen::Matrix4f pose = Eigen::Matrix4f::Identity();
+    pose(0, 3) = 0.f;
+    pose(1, 3) = 0.f;
+    pose(2, 3) = 0.8f;
+    const auto tfs =
+        foundationpose::compute_crop_window_tf_batch(mesh.vertices, {pose}, K, 1.2f, 160, 160, mesh.diameter);
+    std::vector<cv::Mat> rgb;
+    std::vector<cv::Mat> xyz;
+    renderer.render_batch_crops({pose}, K, 320, 240, tfs, rgb, xyz);
+    ASSERT_EQ(rgb.size(), 1u);
+    ASSERT_EQ(xyz.size(), 1u);
+    EXPECT_EQ(rgb[0].cols, 160);
+    EXPECT_EQ(rgb[0].rows, 160);
+    int nonzero = 0;
+    for (int v = 0; v < 160; ++v) {
+        for (int u = 0; u < 160; ++u) {
+            if (xyz[0].at<cv::Vec3f>(v, u)[2] > 0.01f) {
+                ++nonzero;
+            }
+        }
+    }
+    EXPECT_GT(nonzero, 500);
+    const float center_z = xyz[0].at<cv::Vec3f>(80, 80)[2];
+    EXPECT_GT(center_z, 0.5f);
+    EXPECT_LT(center_z, 0.9f);
+    const auto center_rgb = rgb[0].at<cv::Vec3b>(80, 80);
+    EXPECT_GT(center_rgb[0] + center_rgb[1] + center_rgb[2], 0);
+}
+
 // Real-ONNX backend integration test (requirements [R-3]).  Skips when the
 // exported models are not present, so the suite passes without them; runs
 // automatically once data/refiner.onnx and data/scorer.onnx have been produced
 // by deploy/export_onnx.py.
-TEST(FoundationPoseIntegration, BackendLoadsRealOnnx)
-{
+TEST(FoundationPoseIntegration, BackendLoadsRealOnnx) {
     const std::filesystem::path data{"data"};
     const std::filesystem::path refiner_path = data / "refiner.onnx";
     const std::filesystem::path scorer_path = data / "scorer.onnx";
 
-    if (!std::filesystem::exists(refiner_path) ||
-        !std::filesystem::exists(scorer_path)) {
+    if (!std::filesystem::exists(refiner_path) || !std::filesystem::exists(scorer_path)) {
         GTEST_SKIP() << "data/refiner.onnx and/or data/scorer.onnx not present; "
                         "skipping real-ONNX backend test (export first).";
     }

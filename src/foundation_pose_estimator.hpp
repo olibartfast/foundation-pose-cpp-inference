@@ -13,6 +13,13 @@
 namespace foundationpose {
 
 /**
+ * Convert a pose expressed against the centered mesh (vertices shifted by
+ * -mesh_center) back to the original mesh coordinate frame:
+ * pose_centered @ T(-mesh_center). Matches upstream get_tf_to_centered_mesh().
+ */
+Eigen::Matrix4f centered_pose_to_original(const Eigen::Matrix4f &pose_centered, const Eigen::Vector3f &mesh_center);
+
+/**
  * Top-level 6DoF pose estimator.
  *
  * Usage:
@@ -26,10 +33,8 @@ namespace foundationpose {
  */
 class FoundationPoseEstimator {
   public:
-    FoundationPoseEstimator(const std::filesystem::path &refiner_model,
-                            const std::filesystem::path &scorer_model,
-                            const std::filesystem::path &mesh_file,
-                            const EstimatorConfig &cfg = EstimatorConfig{});
+    FoundationPoseEstimator(const std::filesystem::path &refiner_model, const std::filesystem::path &scorer_model,
+                            const std::filesystem::path &mesh_file, const EstimatorConfig &cfg = EstimatorConfig{});
 
     /**
      * Estimate pose from scratch given an object mask (first frame).
@@ -39,15 +44,14 @@ class FoundationPoseEstimator {
      * @param K     Camera intrinsics.
      * @returns 4×4 object-in-camera pose (world coordinates, mesh at original position).
      */
-    [[nodiscard]] Eigen::Matrix4f register_pose(const cv::Mat &rgb, const cv::Mat &depth,
-                                                 const cv::Mat &mask, const Intrinsics &K);
+    [[nodiscard]] Eigen::Matrix4f register_pose(const cv::Mat &rgb, const cv::Mat &depth, const cv::Mat &mask,
+                                                const Intrinsics &K);
 
     /**
      * Track pose from the previous frame (no mask needed after the first frame).
      * @returns Updated 4×4 object-in-camera pose.
      */
-    [[nodiscard]] Eigen::Matrix4f track(const cv::Mat &rgb, const cv::Mat &depth,
-                                         const Intrinsics &K);
+    [[nodiscard]] Eigen::Matrix4f track(const cv::Mat &rgb, const cv::Mat &depth, const Intrinsics &K);
 
     [[nodiscard]] bool is_initialised() const noexcept { return pose_last_.has_value(); }
 

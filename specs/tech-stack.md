@@ -26,6 +26,7 @@
 - Render batch 512 poses/call; refiner register 5 iters / track 2 iters defaults.
 - Model I/O contract (proven Phase 2 from checkpoint weights): `A,B = (B,6,160,160)` RGB+XYZ pose-relative, refiner → `trans/rot (B,3)`, scorer → `score (B,)`; dynamic batch. C++ conformant since Phase 3.
 - EGL init tries default display then surfaceless-platform fallback (proven Phase 3 on cloud T4 with unusable DRI).
+- Inference image path (Phase 6): upstream-equivalent depth erode/bilateral kernels, `box_3d` crop transform, direct 160×160 ROI rendering, textured ambient 0.8 + diffuse 0.5 shading; optional checkpoint `config.yml` overrides normalizers/crop/normalize_xyz. Sequence demos: `demo_app` (register→track→bbox/axes MP4) and `overlay_app` sequence mode (textured + depth-occluded).
 - TensorRT backend (proven Phase 4, TRT 10.14, FP32): profile min/opt/max batch 1/16/64, 2 GiB workspace, `executeV2` + `setInputShape`; engines cached to `data/*.trt` (GPU-specific, gitignored). TRT's internal `dlopen` needs its `lib/` on `LD_LIBRARY_PATH` at engine-build time. Seed TRT via `build/_deps/TensorRT-<ver>` symlink to a local install (name must match `CMakeLists.txt` probe).
 
 ## Open Questions

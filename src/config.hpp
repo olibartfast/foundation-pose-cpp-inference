@@ -1,7 +1,9 @@
 #pragma once
 
+#include <Eigen/Core>
 #include <array>
 #include <string>
+#include <vector>
 
 namespace foundationpose {
 
@@ -16,8 +18,8 @@ struct RendererConfig {
 };
 
 struct RefinerConfig : RendererConfig {
-    float trans_normalizer{0.02f}; // from pretrained config
-    float rot_normalizer{20.0f};   // degrees, from pretrained config
+    std::array<float, 3> trans_normalizer{0.02f, 0.02f, 0.02f}; // per-axis, from config.yml
+    float rot_normalizer{20.0f};                                // degrees, from config.yml
     std::string rot_rep{"axis_angle"};
     bool normalize_xyz{false};
     int iterations{5};
@@ -33,8 +35,9 @@ struct EstimatorConfig {
     ScorerConfig scorer{};
     int register_refine_iter{5};
     int track_refine_iter{2};
-    int min_n_views{40};  // icosphere viewpoints
-    int inplane_step{60}; // degrees between in-plane rotations
+    int min_n_views{40};                         // icosphere viewpoints
+    int inplane_step{60};                        // degrees between in-plane rotations
+    std::vector<Eigen::Matrix4f> symmetry_tfs{}; // object symmetry transforms
 };
 
 } // namespace foundationpose

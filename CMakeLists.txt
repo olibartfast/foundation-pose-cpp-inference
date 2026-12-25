@@ -161,6 +161,7 @@ set(SOURCE_DIR "${CMAKE_SOURCE_DIR}/src")
 set(TEST_DIR "${CMAKE_SOURCE_DIR}/tests")
 
 set(FP_SOURCES
+    "${SOURCE_DIR}/config_io.cpp"
     "${SOURCE_DIR}/processing_utils.cpp"
     "${SOURCE_DIR}/rotation_grid.cpp"
     "${SOURCE_DIR}/mesh.cpp"
@@ -218,13 +219,21 @@ add_executable(inference_app "${SOURCE_DIR}/main.cpp")
 target_compile_options(inference_app PRIVATE ${PROJECT_WARNING_FLAGS})
 target_link_libraries(inference_app PRIVATE fp_inference_lib)
 
-# --- Overlay demo (renderer exercise on real video; no inference backends) ---
+# --- Sequence demo (upstream run_demo.py equivalent: register -> track -> overlay) ---
+add_executable(demo_app "${SOURCE_DIR}/demo_app.cpp")
+target_compile_options(demo_app PRIVATE ${PROJECT_WARNING_FLAGS})
+target_link_libraries(demo_app PRIVATE fp_inference_lib)
+
+# --- Overlay demo (renderer exercise / pose-driven AR overlay) ---
 add_executable(overlay_app "${SOURCE_DIR}/overlay_app.cpp")
 target_compile_options(overlay_app PRIVATE ${PROJECT_WARNING_FLAGS})
 target_link_libraries(overlay_app PRIVATE fp_inference_lib)
 
 # --- Unit tests ---
-add_executable(unit_tests "${TEST_DIR}/unit/test_processing_utils.cpp")
+add_executable(unit_tests
+    "${TEST_DIR}/unit/test_processing_utils.cpp"
+    "${TEST_DIR}/unit/test_pipeline_parity.cpp"
+)
 target_compile_options(unit_tests PRIVATE ${PROJECT_WARNING_FLAGS})
 target_link_libraries(unit_tests PRIVATE fp_inference_lib gtest gtest_main gmock)
 

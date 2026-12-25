@@ -5,18 +5,26 @@
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 #include <opencv2/opencv.hpp>
-
 #include <vector>
 
 namespace foundationpose {
 
 // --- Depth preprocessing ---
 
-/** Morphological erosion of depth map; sets eroded pixels to 0. */
-cv::Mat erode_depth(const cv::Mat &depth, int radius = 2);
+/**
+ * Depth discontinuity filter matching upstream FoundationPose:
+ * reject a pixel only when >80% of its in-bounds neighbourhood is invalid or
+ * differs from the centre depth by more than 1 mm; otherwise keep the original
+ * centre depth. Pixels outside [0.001, zfar) become zero.
+ */
+cv::Mat erode_depth(const cv::Mat &depth, int radius = 2, float zfar = 100.f);
 
-/** Edge-preserving bilateral filter on depth map. */
-cv::Mat bilateral_filter_depth(const cv::Mat &depth, int radius = 2);
+/**
+ * Bilateral depth filter matching upstream FoundationPose:
+ * spatial Gaussian (sigmaD=2) with a 1 cm band around the local valid mean,
+ * sigmaR=100000, preserving invalid pixels as zero.
+ */
+cv::Mat bilateral_filter_depth(const cv::Mat &depth, int radius = 2, float zfar = 100.f);
 
 // --- XYZ map ---
 
@@ -29,29 +37,30 @@ cv::Mat depth2xyzmap(const cv::Mat &depth, const Intrinsics &K);
 // --- Crop windowing ---
 
 /**
- * For each candidate pose, compute the 3×3 perspective transform that maps the
- * projected 3D bounding box of the mesh into a (out_h, out_w) crop window.
+ * For each candidate pose, compute the 3×3 transform that maps source image
+ * pixels into a (out_h, out_w) crop window using upstream's `box_3d` method:
+ * centre on the pose translation, radius = mesh_diameter * crop_ratio / 2 in
+ * camera-space X/Y, project centre + four radial points, and build a square
+ * pixel-coordinate crop transform.
  *
- * @param vertices  Mesh vertices (N, 3), row-major float.
+ * @param vertices  Mesh vertices (kept in the signature for API compatibility).
  * @param poses     Candidate poses (B, 4, 4), row-major float.
  * @param K         Camera intrinsics.
- * @param crop_ratio  Padding factor around the bounding box (default 1.2).
+ * @param crop_ratio  Padding factor around the bounding box.
  * @param out_w/out_h Output crop size in pixels.
- * @returns Vector of B (3×3) perspective transforms as cv::Mat CV_64F.
+ * @param mesh_diameter Mesh diameter in metres.
+ * @returns Vector of B (3×3) transforms as cv::Mat CV_64F.
  */
 std::vector<cv::Mat> compute_crop_window_tf_batch(const std::vector<Eigen::Vector3f> &vertices,
-                                                   const std::vector<Eigen::Matrix4f> &poses,
-                                                   const Intrinsics &K, float crop_ratio,
-                                                   int out_w, int out_h);
+                                                  const std::vector<Eigen::Matrix4f> &poses, const Intrinsics &K,
+                                                  float crop_ratio, int out_w, int out_h, float mesh_diameter);
 
 /**
  * Apply a batch of perspective transforms (tf_to_crops) to a single source image,
  * producing one warped crop per transform.
  */
-std::vector<cv::Mat> warp_perspective_batch(const cv::Mat &src,
-                                            const std::vector<cv::Mat> &tf_to_crops,
-                                            int out_w, int out_h,
-                                            int interpolation = cv::INTER_LINEAR);
+std::vector<cv::Mat> warp_perspective_batch(const cv::Mat &src, const std::vector<cv::Mat> &tf_to_crops, int out_w,
+                                            int out_h, int interpolation = cv::INTER_LINEAR);
 
 // --- Normalisation ---
 
@@ -69,9 +78,8 @@ std::vector<cv::Mat> warp_perspective_batch(const cv::Mat &src,
  * @param normalize_xyz  Divide translated XYZ by mesh_radius (default false).
  * @returns Flattened NCHW float32 vector ready for inference.
  */
-std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops,
-                                      const std::vector<cv::Mat> &xyz_crops,
-                                      const std::vector<Eigen::Vector3f> &translations,
-                                      float mesh_diameter, bool normalize_xyz = false);
+std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops, const std::vector<cv::Mat> &xyz_crops,
+                                      const std::vector<Eigen::Vector3f> &translations, float mesh_diameter,
+                                      bool normalize_xyz = false);
 
 } // namespace foundationpose

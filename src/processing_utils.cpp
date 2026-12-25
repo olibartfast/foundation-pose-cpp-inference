@@ -1,30 +1,109 @@
 #include "processing_utils.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
 namespace foundationpose {
 
-cv::Mat erode_depth(const cv::Mat &depth, int radius)
-{
-    cv::Mat eroded;
-    cv::Mat kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE,
-                                               cv::Size(2 * radius + 1, 2 * radius + 1));
-    cv::erode(depth, eroded, kernel);
-    return eroded;
+cv::Mat erode_depth(const cv::Mat &depth, int radius, float zfar) {
+    cv::Mat out(depth.rows, depth.cols, CV_32F, cv::Scalar(0.f));
+    for (int v = 0; v < depth.rows; ++v) {
+        for (int u = 0; u < depth.cols; ++u) {
+            const float d_ori = depth.at<float>(v, u);
+            if (d_ori < 0.001f || d_ori >= zfar) {
+                out.at<float>(v, u) = 0.f;
+                continue;
+            }
+            float bad_cnt = 0.f;
+            float total = 0.f;
+            for (int du = -radius; du <= radius; ++du) {
+                const int uu = u + du;
+                if (uu < 0 || uu >= depth.cols) {
+                    continue;
+                }
+                for (int dv = -radius; dv <= radius; ++dv) {
+                    const int vv = v + dv;
+                    if (vv < 0 || vv >= depth.rows) {
+                        continue;
+                    }
+                    const float cur = depth.at<float>(vv, uu);
+                    total += 1.f;
+                    if (cur < 0.001f || cur >= zfar || std::abs(cur - d_ori) > 0.001f) {
+                        bad_cnt += 1.f;
+                    }
+                }
+            }
+            out.at<float>(v, u) = (bad_cnt / total > 0.8f) ? 0.f : d_ori;
+        }
+    }
+    return out;
 }
 
-cv::Mat bilateral_filter_depth(const cv::Mat &depth, int radius)
-{
-    cv::Mat filtered;
-    // sigmaColor and sigmaSpace tuned to match the Python bilateral filter behaviour
-    cv::bilateralFilter(depth, filtered, 2 * radius + 1, 0.5, static_cast<double>(radius));
-    return filtered;
+cv::Mat bilateral_filter_depth(const cv::Mat &depth, int radius, float zfar) {
+    constexpr float kSigmaD = 2.f;
+    constexpr float kSigmaR = 100000.f;
+    constexpr float kDepthBand = 0.01f;
+    cv::Mat out(depth.rows, depth.cols, CV_32F, cv::Scalar(0.f));
+    for (int v = 0; v < depth.rows; ++v) {
+        for (int u = 0; u < depth.cols; ++u) {
+            float mean_depth = 0.f;
+            int num_valid = 0;
+            for (int du = -radius; du <= radius; ++du) {
+                const int uu = u + du;
+                if (uu < 0 || uu >= depth.cols) {
+                    continue;
+                }
+                for (int dv = -radius; dv <= radius; ++dv) {
+                    const int vv = v + dv;
+                    if (vv < 0 || vv >= depth.rows) {
+                        continue;
+                    }
+                    const float cur = depth.at<float>(vv, uu);
+                    if (cur >= 0.001f && cur < zfar) {
+                        ++num_valid;
+                        mean_depth += cur;
+                    }
+                }
+            }
+            if (num_valid == 0) {
+                continue;
+            }
+            mean_depth /= static_cast<float>(num_valid);
+            const float depth_center = depth.at<float>(v, u);
+            float sum_weight = 0.f;
+            float sum = 0.f;
+            for (int du = -radius; du <= radius; ++du) {
+                const int uu = u + du;
+                if (uu < 0 || uu >= depth.cols) {
+                    continue;
+                }
+                for (int dv = -radius; dv <= radius; ++dv) {
+                    const int vv = v + dv;
+                    if (vv < 0 || vv >= depth.rows) {
+                        continue;
+                    }
+                    const float cur = depth.at<float>(vv, uu);
+                    if (cur >= 0.001f && cur < zfar && std::abs(cur - mean_depth) < kDepthBand) {
+                        const float spatial = static_cast<float>((u - uu) * (u - uu) + (v - vv) * (v - vv));
+                        const float diff = depth_center - cur;
+                        const float weight =
+                            std::exp(-spatial / (2.f * kSigmaD * kSigmaD) - (diff * diff) / (2.f * kSigmaR * kSigmaR));
+                        sum_weight += weight;
+                        sum += weight * cur;
+                    }
+                }
+            }
+            if (sum_weight > 0.f && num_valid > 0) {
+                out.at<float>(v, u) = sum / sum_weight;
+            }
+        }
+    }
+    return out;
 }
 
-cv::Mat depth2xyzmap(const cv::Mat &depth, const Intrinsics &K)
-{
+cv::Mat depth2xyzmap(const cv::Mat &depth, const Intrinsics &K) {
     const float fx = K[0];
     const float fy = K[4];
     const float cx = K[2];
@@ -47,68 +126,57 @@ cv::Mat depth2xyzmap(const cv::Mat &depth, const Intrinsics &K)
 }
 
 // Project a 3D point to 2D image coordinates
-static cv::Point2f project(const Eigen::Vector3f &pt, const Intrinsics &K)
-{
+static cv::Point2f project(const Eigen::Vector3f &pt, const Intrinsics &K) {
     return {K[0] * pt.x() / pt.z() + K[2], K[4] * pt.y() / pt.z() + K[5]};
 }
 
 std::vector<cv::Mat> compute_crop_window_tf_batch(const std::vector<Eigen::Vector3f> &vertices,
-                                                   const std::vector<Eigen::Matrix4f> &poses,
-                                                   const Intrinsics &K, float crop_ratio,
-                                                   int out_w, int out_h)
-{
+                                                  const std::vector<Eigen::Matrix4f> &poses, const Intrinsics &K,
+                                                  float crop_ratio, int out_w, int out_h, float mesh_diameter) {
+    (void)vertices; // bounds come from mesh diameter, matching upstream box_3d
     std::vector<cv::Mat> transforms;
     transforms.reserve(poses.size());
 
+    const float radius = mesh_diameter * crop_ratio / 2.f;
+    const std::array<Eigen::Vector3f, 5> offsets{
+        Eigen::Vector3f{0.f, 0.f, 0.f},    Eigen::Vector3f{radius, 0.f, 0.f},  Eigen::Vector3f{-radius, 0.f, 0.f},
+        Eigen::Vector3f{0.f, radius, 0.f}, Eigen::Vector3f{0.f, -radius, 0.f},
+    };
+
     for (const auto &pose : poses) {
-        // Project all mesh vertices under this pose and find 2D bounding box
-        float u_min = std::numeric_limits<float>::max();
-        float u_max = std::numeric_limits<float>::lowest();
-        float v_min = std::numeric_limits<float>::max();
-        float v_max = std::numeric_limits<float>::lowest();
-
-        for (const auto &v : vertices) {
-            Eigen::Vector4f ph{v.x(), v.y(), v.z(), 1.f};
-            Eigen::Vector4f pc = pose * ph;
-            if (pc.z() <= 0.f) {
-                continue;
+        const Eigen::Vector3f center = pose.topRightCorner<3, 1>();
+        std::array<cv::Point2f, 5> uvs{};
+        for (size_t i = 0; i < offsets.size(); ++i) {
+            const Eigen::Vector3f p = center + offsets[i];
+            if (p.z() <= 0.f) {
+                throw std::runtime_error("compute_crop_window_tf_batch: object behind camera");
             }
-            auto uv = project({pc.x(), pc.y(), pc.z()}, K);
-            u_min = std::min(u_min, uv.x);
-            u_max = std::max(u_max, uv.x);
-            v_min = std::min(v_min, uv.y);
-            v_max = std::max(v_max, uv.y);
+            uvs[i] = project(p, K);
         }
+        float radius_px = 0.f;
+        for (size_t i = 1; i < uvs.size(); ++i) {
+            radius_px = std::max(radius_px, std::abs(uvs[i].x - uvs[0].x));
+            radius_px = std::max(radius_px, std::abs(uvs[i].y - uvs[0].y));
+        }
+        const float left = std::nearbyint(uvs[0].x - radius_px);
+        const float right = std::nearbyint(uvs[0].x + radius_px);
+        const float top = std::nearbyint(uvs[0].y - radius_px);
+        const float bottom = std::nearbyint(uvs[0].y + radius_px);
 
-        const float uc = (u_min + u_max) / 2.f;
-        const float vc = (v_min + v_max) / 2.f;
-        const float half_w = (u_max - u_min) / 2.f * crop_ratio;
-        const float half_h = (v_max - v_min) / 2.f * crop_ratio;
-        const float side = std::max(half_w, half_h); // square crop
-
-        // Source corners (clockwise from top-left)
-        std::array<cv::Point2f, 4> src_pts{
-            cv::Point2f{uc - side, vc - side},
-            cv::Point2f{uc + side, vc - side},
-            cv::Point2f{uc + side, vc + side},
-            cv::Point2f{uc - side, vc + side},
-        };
-        std::array<cv::Point2f, 4> dst_pts{
-            cv::Point2f{0.f, 0.f},
-            cv::Point2f{static_cast<float>(out_w - 1), 0.f},
-            cv::Point2f{static_cast<float>(out_w - 1), static_cast<float>(out_h - 1)},
-            cv::Point2f{0.f, static_cast<float>(out_h - 1)},
-        };
-
-        transforms.push_back(cv::getPerspectiveTransform(src_pts.data(), dst_pts.data()));
+        cv::Mat tf = cv::Mat::eye(3, 3, CV_64F);
+        const double sx = static_cast<double>(out_w) / static_cast<double>(std::max(right - left, 1.f));
+        const double sy = static_cast<double>(out_h) / static_cast<double>(std::max(bottom - top, 1.f));
+        tf.at<double>(0, 0) = sx;
+        tf.at<double>(0, 2) = -static_cast<double>(left) * sx;
+        tf.at<double>(1, 1) = sy;
+        tf.at<double>(1, 2) = -static_cast<double>(top) * sy;
+        transforms.push_back(tf);
     }
     return transforms;
 }
 
-std::vector<cv::Mat> warp_perspective_batch(const cv::Mat &src,
-                                            const std::vector<cv::Mat> &tf_to_crops,
-                                            int out_w, int out_h, int interpolation)
-{
+std::vector<cv::Mat> warp_perspective_batch(const cv::Mat &src, const std::vector<cv::Mat> &tf_to_crops, int out_w,
+                                            int out_h, int interpolation) {
     std::vector<cv::Mat> result;
     result.reserve(tf_to_crops.size());
     const cv::Size out_size{out_w, out_h};
@@ -120,11 +188,9 @@ std::vector<cv::Mat> warp_perspective_batch(const cv::Mat &src,
     return result;
 }
 
-std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops,
-                                      const std::vector<cv::Mat> &xyz_crops,
-                                      const std::vector<Eigen::Vector3f> &translations,
-                                      float mesh_diameter, bool normalize_xyz)
-{
+std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops, const std::vector<cv::Mat> &xyz_crops,
+                                      const std::vector<Eigen::Vector3f> &translations, float mesh_diameter,
+                                      bool normalize_xyz) {
     if (rgb_crops.empty()) {
         throw std::invalid_argument("build_input_tensor: empty crops");
     }
@@ -137,8 +203,7 @@ std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops,
     const int C = 6; // RGB (3) + XYZ (3)
 
     std::vector<float> tensor(static_cast<size_t>(B * C * H * W), 0.f);
-    const float xyz_scale =
-        (normalize_xyz && mesh_diameter > 0.f) ? (2.f / mesh_diameter) : 1.f;
+    const float xyz_scale = (normalize_xyz && mesh_diameter > 0.f) ? (2.f / mesh_diameter) : 1.f;
 
     for (int b = 0; b < B; ++b) {
         const cv::Mat &rgb = rgb_crops[static_cast<size_t>(b)];
@@ -149,8 +214,7 @@ std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops,
         cv::Mat rgb_f;
         if (rgb.depth() == CV_8U) {
             rgb.convertTo(rgb_f, CV_32FC3, 1.0 / 255.0);
-        }
-        else {
+        } else {
             rgb_f = rgb;
         }
 
@@ -160,9 +224,9 @@ std::vector<float> build_input_tensor(const std::vector<cv::Mat> &rgb_crops,
                 const cv::Vec3f &pixel = rgb_f.at<cv::Vec3f>(v, u);
                 const cv::Vec3f &xyz_p = xyz.at<cv::Vec3f>(v, u);
                 const size_t base = static_cast<size_t>(b * C * H * W + v * W + u);
-                tensor[base] = pixel[2];                         // R (OpenCV is BGR)
-                tensor[base + chw] = pixel[1];                   // G
-                tensor[base + 2 * chw] = pixel[0];               // B
+                tensor[base] = pixel[2];                                 // R (OpenCV is BGR)
+                tensor[base + chw] = pixel[1];                           // G
+                tensor[base + 2 * chw] = pixel[0];                       // B
                 tensor[base + 3 * chw] = (xyz_p[0] - t.x()) * xyz_scale; // X
                 tensor[base + 4 * chw] = (xyz_p[1] - t.y()) * xyz_scale; // Y
                 tensor[base + 5 * chw] = (xyz_p[2] - t.z()) * xyz_scale; // Z

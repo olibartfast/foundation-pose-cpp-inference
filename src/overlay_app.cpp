@@ -1,180 +1,358 @@
-// overlay_app: AR-style demo — renders a mesh at a scripted orbit pose over
-// video frames and writes an MP4. Exercises Mesh + Renderer on real
-// backgrounds. No depth, no tracking, no inference backends.
+// overlay_app: AR-style demo / renderer-overlay tool.
+// Modes:
+//  1) Scripted or fixed-pose overlay over a video/image (`--video`, optional `--pose`)
+//  2) Pose-driven sequence overlay (`--rgb-dir`, `--poses-dir`, optional
+//     `--depth-dir` for depth-aware occlusion) using textured rendering.
 
 #include "config.hpp"
 #include "mesh.hpp"
 #include "renderer.hpp"
 
-#include <opencv2/opencv.hpp>
-
 #include <Eigen/Geometry>
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <numbers>
+#include <opencv2/opencv.hpp>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
-static void print_usage(const char *prog)
-{
+namespace fs = std::filesystem;
+
+namespace {
+
+void print_usage(const char *prog) {
     std::cerr << "Usage: " << prog << "\n"
-              << "  --mesh    <path>  Object mesh (.obj or .ply)\n"
-              << "  --video   <path>  Input video (e.g. mp4) or single image\n"
+              << "  --mesh    <path>  Object mesh (.obj or .ply, textures supported)\n"
               << "  --output  <path>  Output video (mp4)\n"
-              << "  [--frames <n>]    Max frames (default 100)\n"
-              << "  [--pose <path>]   4x4 pose file (row-major); default: slow orbit\n"
-              << "  [--fx --fy --cx --cy] Camera intrinsics (default fx=fy=800,\n"
-              << "                    cx/cy = frame center)\n";
+              << "  Input mode A (video): --video <path> [--pose <4x4 file>]\n"
+              << "  Input mode B (sequence): --rgb-dir <dir> --poses-dir <dir>\n"
+              << "  [--depth-dir <dir>]       Optional depth frames for occlusion\n"
+              << "  [--depth-scale <s>]       Raw depth -> metres (default 0.001)\n"
+              << "  [--depth-tolerance <m>]   Occlusion tolerance (default 0.02)\n"
+              << "  [--cam-k <path>]          Camera K text file (3x3 row-major)\n"
+              << "  [--fx --fy --cx --cy]     Camera intrinsics if no cam_k\n"
+              << "  [--frames <n>]            Max frames (default 100 for video mode)\n"
+              << "  [--fps <n>]               Output FPS (default 30 sequence / source video)\n"
+              << "  [--blend <0..1>]          Render opacity (default 0.65)\n";
 }
 
-int main(int argc, char **argv)
-{
-    std::filesystem::path mesh_path;
-    std::filesystem::path video_path;
-    std::filesystem::path output_path{"overlay.mp4"};
-    std::filesystem::path pose_path; // optional 4x4 pose file (row-major text)
-    float fx = 800.f, fy = 800.f, cx = -1.f, cy = -1.f; // cx/cy default: frame center
-    int max_frames = 100;
+std::string lower_ext(const fs::path &p) {
+    std::string ext = p.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext;
+}
 
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg{argv[i]};
-        auto next = [&]() -> std::string {
-            if (i + 1 >= argc) {
-                throw std::runtime_error("Missing value for " + arg);
+std::vector<fs::path> sorted_images(const fs::path &dir) {
+    if (!fs::exists(dir)) {
+        throw std::runtime_error("Missing image directory: " + dir.string());
+    }
+    std::vector<fs::path> files;
+    for (const auto &entry : fs::directory_iterator(dir)) {
+        if (!entry.is_regular_file()) {
+            continue;
+        }
+        const std::string ext = lower_ext(entry.path());
+        if (ext == ".png" || ext == ".jpg" || ext == ".jpeg") {
+            files.push_back(entry.path());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+std::map<std::string, fs::path> images_by_stem(const fs::path &dir) {
+    std::map<std::string, fs::path> result;
+    if (!fs::exists(dir)) {
+        return result;
+    }
+    for (const auto &path : sorted_images(dir)) {
+        result[path.stem().string()] = path;
+    }
+    return result;
+}
+
+bool load_pose_file(const fs::path &path, Eigen::Matrix4f &pose) {
+    std::ifstream ifs(path);
+    if (!ifs) {
+        return false;
+    }
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            if (!(ifs >> pose(r, c))) {
+                return false;
             }
-            return {argv[++i]};
-        };
-        if (arg == "--mesh") {
-            mesh_path = next();
         }
-        else if (arg == "--video") {
-            video_path = next();
+    }
+    return true;
+}
+
+foundationpose::Intrinsics load_intrinsics(const fs::path &cam_k_path, float fx, float fy, float cx, float cy) {
+    if (!cam_k_path.empty() && fs::exists(cam_k_path)) {
+        std::ifstream ifs(cam_k_path);
+        foundationpose::Intrinsics K{};
+        for (float &v : K) {
+            if (!(ifs >> v)) {
+                throw std::runtime_error("Bad camera K file: " + cam_k_path.string());
+            }
         }
-        else if (arg == "--output") {
-            output_path = next();
+        return K;
+    }
+    if (fx != 0.f && fy != 0.f) {
+        return foundationpose::Intrinsics{fx, 0.f, cx, 0.f, fy, cy, 0.f, 0.f, 1.f};
+    }
+    return foundationpose::Intrinsics{800.f, 0.f, -1.f, 0.f, 800.f, -1.f, 0.f, 0.f, 1.f};
+}
+
+cv::Mat load_depth_metres(const fs::path &path, double depth_scale) {
+    const cv::Mat raw = cv::imread(path.string(), cv::IMREAD_UNCHANGED);
+    if (raw.empty()) {
+        throw std::runtime_error("Failed to load depth: " + path.string());
+    }
+    cv::Mat depth;
+    if (raw.depth() == CV_16U) {
+        raw.convertTo(depth, CV_32F, depth_scale);
+    } else if (raw.depth() == CV_32F) {
+        depth = raw.clone();
+        if (depth_scale != 1.0) {
+            depth *= static_cast<float>(depth_scale);
         }
-        else if (arg == "--frames") {
-            max_frames = std::stoi(next());
+    } else {
+        raw.convertTo(depth, CV_32F, depth_scale);
+    }
+    if (depth.channels() != 1) {
+        cv::extractChannel(depth, depth, 0);
+    }
+    return depth;
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    fs::path mesh_path;
+    fs::path video_path;
+    fs::path rgb_dir;
+    fs::path poses_dir;
+    fs::path depth_dir;
+    fs::path cam_k_path;
+    fs::path pose_path;
+    fs::path output_path{"overlay.mp4"};
+    float fx = 800.f;
+    float fy = 800.f;
+    float cx = -1.f;
+    float cy = -1.f;
+    int max_frames = 100;
+    double fps = 0.0;
+    double depth_scale = 0.001;
+    float depth_tol = 0.02f;
+    float blend = 0.65f;
+
+    try {
+        for (int i = 1; i < argc; ++i) {
+            const std::string arg{argv[i]};
+            auto next = [&]() -> std::string {
+                if (i + 1 >= argc) {
+                    throw std::runtime_error("Missing value for " + arg);
+                }
+                return {argv[++i]};
+            };
+            if (arg == "--mesh") {
+                mesh_path = next();
+            } else if (arg == "--video") {
+                video_path = next();
+            } else if (arg == "--rgb-dir") {
+                rgb_dir = next();
+            } else if (arg == "--poses-dir") {
+                poses_dir = next();
+            } else if (arg == "--depth-dir") {
+                depth_dir = next();
+            } else if (arg == "--cam-k") {
+                cam_k_path = next();
+            } else if (arg == "--output") {
+                output_path = next();
+            } else if (arg == "--frames") {
+                max_frames = std::stoi(next());
+            } else if (arg == "--fps") {
+                fps = std::stod(next());
+            } else if (arg == "--depth-scale") {
+                depth_scale = std::stod(next());
+            } else if (arg == "--depth-tolerance") {
+                depth_tol = std::stof(next());
+            } else if (arg == "--blend") {
+                blend = std::stof(next());
+            } else if (arg == "--pose") {
+                pose_path = next();
+            } else if (arg == "--fx") {
+                fx = std::stof(next());
+            } else if (arg == "--fy") {
+                fy = std::stof(next());
+            } else if (arg == "--cx") {
+                cx = std::stof(next());
+            } else if (arg == "--cy") {
+                cy = std::stof(next());
+            } else {
+                std::cerr << "Unknown argument: " << arg << "\n";
+                print_usage(argv[0]);
+                return 1;
+            }
         }
-        else if (arg == "--pose") {
-            pose_path = next();
-        }
-        else if (arg == "--fx") {
-            fx = std::stof(next());
-        }
-        else if (arg == "--fy") {
-            fy = std::stof(next());
-        }
-        else if (arg == "--cx") {
-            cx = std::stof(next());
-        }
-        else if (arg == "--cy") {
-            cy = std::stof(next());
-        }
-        else {
-            std::cerr << "Unknown argument: " << arg << "\n";
+        if (mesh_path.empty()) {
             print_usage(argv[0]);
             return 1;
         }
-    }
-    if (mesh_path.empty() || video_path.empty()) {
-        print_usage(argv[0]);
-        return 1;
-    }
-
-    try {
-        cv::VideoCapture cap(video_path.string());
-        if (!cap.isOpened()) {
-            throw std::runtime_error("Cannot open video: " + video_path.string());
+        const bool sequence_mode = !rgb_dir.empty();
+        if (sequence_mode && poses_dir.empty()) {
+            throw std::runtime_error("--rgb-dir requires --poses-dir");
         }
-        const int src_w = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
-        const int src_h = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
-        double fps = cap.get(cv::CAP_PROP_FPS);
-        if (fps <= 0.0) {
-            fps = 25.0;
+        if (!sequence_mode && video_path.empty()) {
+            print_usage(argv[0]);
+            return 1;
+        }
+        blend = std::clamp(blend, 0.f, 1.f);
+
+        foundationpose::Mesh mesh = foundationpose::load_mesh(mesh_path);
+        foundationpose::Intrinsics K = load_intrinsics(cam_k_path, fx, fy, cx, cy);
+
+        std::vector<cv::Mat> rgb_pool;
+        std::vector<fs::path> rgb_paths;
+        std::vector<Eigen::Matrix4f> frame_poses;
+        std::vector<fs::path> depth_paths;
+        int src_w = 0;
+        int src_h = 0;
+
+        if (sequence_mode) {
+            rgb_paths = sorted_images(rgb_dir);
+            if (rgb_paths.empty()) {
+                throw std::runtime_error("No frames in " + rgb_dir.string());
+            }
+            if (max_frames > 0 && static_cast<size_t>(max_frames) < rgb_paths.size()) {
+                rgb_paths.resize(static_cast<size_t>(max_frames));
+            }
+            const auto depth_by_stem = images_by_stem(depth_dir);
+            for (const auto &p : rgb_paths) {
+                Eigen::Matrix4f pose = Eigen::Matrix4f::Identity();
+                const fs::path pose_file = poses_dir / (p.stem().string() + ".txt");
+                if (!load_pose_file(pose_file, pose)) {
+                    throw std::runtime_error("Missing/invalid pose file: " + pose_file.string());
+                }
+                frame_poses.push_back(pose);
+                if (!depth_dir.empty()) {
+                    const auto it = depth_by_stem.find(p.stem().string());
+                    if (it == depth_by_stem.end()) {
+                        throw std::runtime_error("Missing depth for frame " + p.stem().string());
+                    }
+                    depth_paths.push_back(it->second);
+                }
+            }
+            const cv::Mat first = cv::imread(rgb_paths[0].string(), cv::IMREAD_COLOR);
+            if (first.empty()) {
+                throw std::runtime_error("Failed to load RGB: " + rgb_paths[0].string());
+            }
+            src_w = first.cols;
+            src_h = first.rows;
+            if (fps <= 0.0) {
+                fps = 30.0;
+            }
+        } else {
+            cv::VideoCapture cap(video_path.string());
+            if (!cap.isOpened()) {
+                throw std::runtime_error("Cannot open video: " + video_path.string());
+            }
+            src_w = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+            src_h = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+            const double src_fps = cap.get(cv::CAP_PROP_FPS);
+            if (fps <= 0.0) {
+                fps = (src_fps > 0.0) ? src_fps : 25.0;
+            }
+            int n = 0;
+            cv::Mat frame;
+            while (n < max_frames && cap.read(frame)) {
+                rgb_pool.push_back(frame.clone());
+                ++n;
+            }
+            if (rgb_pool.empty()) {
+                throw std::runtime_error("No frames decoded from " + video_path.string());
+            }
         }
 
-        cv::VideoWriter writer(output_path.string(), cv::VideoWriter::fourcc('m', 'p', '4', 'v'),
-                               fps, {src_w, src_h});
+        if (K[2] < 0.f) {
+            K[2] = static_cast<float>(src_w) / 2.f;
+        }
+        if (K[5] < 0.f) {
+            K[5] = static_cast<float>(src_h) / 2.f;
+        }
+
+        foundationpose::Renderer renderer(src_w, src_h);
+        renderer.upload_mesh(mesh);
+
+        cv::VideoWriter writer(output_path.string(), cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, {src_w, src_h});
         if (!writer.isOpened()) {
             throw std::runtime_error("Cannot open writer: " + output_path.string());
         }
 
-        foundationpose::Mesh mesh = foundationpose::load_mesh(mesh_path);
-        foundationpose::Renderer renderer(src_w, src_h);
-        renderer.upload_mesh(mesh);
-
-        // Fake pinhole intrinsics for the video frame.
-        if (cx < 0.f) {
-            cx = static_cast<float>(src_w) / 2.f;
-        }
-        if (cy < 0.f) {
-            cy = static_cast<float>(src_h) / 2.f;
-        }
-        foundationpose::Intrinsics K{fx, 0.f, cx, 0.f, fy, cy, 0.f, 0.f, 1.f};
-
-        // Fixed GT-style pose (row-major 4x4 text) or scripted slow orbit.
-        Eigen::Matrix4f fixed_pose = Eigen::Matrix4f::Identity();
-        bool use_fixed_pose = false;
-        if (!pose_path.empty()) {
-            std::ifstream ifs(pose_path);
-            if (!ifs) {
-                throw std::runtime_error("Cannot open pose file: " + pose_path.string());
+        const size_t n_frames = sequence_mode ? rgb_paths.size() : rgb_pool.size();
+        for (size_t n = 0; n < n_frames; ++n) {
+            cv::Mat frame = sequence_mode ? cv::imread(rgb_paths[n].string(), cv::IMREAD_COLOR) : rgb_pool[n].clone();
+            if (frame.empty()) {
+                throw std::runtime_error("Empty RGB frame at index " + std::to_string(n));
             }
-            for (int r = 0; r < 4; ++r) {
-                for (int c = 0; c < 4; ++c) {
-                    if (!(ifs >> fixed_pose(r, c))) {
-                        throw std::runtime_error("Bad pose file: " + pose_path.string());
-                    }
+
+            Eigen::Matrix4f pose = Eigen::Matrix4f::Identity();
+            if (sequence_mode) {
+                pose = frame_poses[n];
+            } else if (!pose_path.empty()) {
+                if (!load_pose_file(pose_path, pose)) {
+                    throw std::runtime_error("Cannot open/parse pose file: " + pose_path.string());
                 }
-            }
-            use_fixed_pose = true;
-        }
-
-        cv::Mat frame;
-        int n = 0;
-        while (n < max_frames && cap.read(frame)) {
-            Eigen::Matrix4f pose;
-            if (use_fixed_pose) {
-                pose = fixed_pose;
-            }
-            else {
-                const float angle = static_cast<float>(n) / static_cast<float>(max_frames) *
-                                    2.f * std::numbers::pi_v<float>;
-                pose = Eigen::Matrix4f::Identity();
-                pose.topLeftCorner<3, 3>() =
-                    (Eigen::AngleAxisf(angle, Eigen::Vector3f::UnitY()) *
-                     Eigen::AngleAxisf(-0.3f, Eigen::Vector3f::UnitX()))
-                        .toRotationMatrix();
+            } else {
+                const float angle = static_cast<float>(n) / static_cast<float>(std::max<size_t>(1, n_frames)) * 2.f *
+                                    std::numbers::pi_v<float>;
+                pose.topLeftCorner<3, 3>() = (Eigen::AngleAxisf(angle, Eigen::Vector3f::UnitY()) *
+                                              Eigen::AngleAxisf(-0.3f, Eigen::Vector3f::UnitX()))
+                                                 .toRotationMatrix();
                 pose.topRightCorner<3, 1>() = Eigen::Vector3f{0.f, 0.f, 0.5f};
             }
 
             std::vector<cv::Mat> rgb_renders;
             std::vector<cv::Mat> xyz_renders;
             renderer.render_batch({pose}, K, rgb_renders, xyz_renders);
-
-            // Renderer outputs RGB; video is BGR. Foreground = valid XYZ depth.
             cv::Mat render_bgr;
             cv::cvtColor(rgb_renders[0], render_bgr, cv::COLOR_RGB2BGR);
             const cv::Mat &xyz = xyz_renders[0];
+
+            cv::Mat obs_depth;
+            if (sequence_mode && !depth_dir.empty()) {
+                obs_depth = load_depth_metres(depth_paths[n], depth_scale);
+            }
+
             for (int v = 0; v < src_h; ++v) {
+                cv::Vec3b *dst_row = frame.ptr<cv::Vec3b>(v);
+                const cv::Vec3b *src_row = render_bgr.ptr<cv::Vec3b>(v);
+                const cv::Vec3f *xyz_row = xyz.ptr<cv::Vec3f>(v);
+                const float *depth_row = obs_depth.empty() ? nullptr : obs_depth.ptr<float>(v);
                 for (int u = 0; u < src_w; ++u) {
-                    if (xyz.at<cv::Vec3f>(v, u)[2] > 0.001f) {
-                        cv::Vec3b &dst = frame.at<cv::Vec3b>(v, u);
-                        const cv::Vec3b &src = render_bgr.at<cv::Vec3b>(v, u);
-                        for (int c = 0; c < 3; ++c) {
-                            dst[c] = static_cast<uint8_t>(0.35f * dst[c] + 0.65f * src[c]);
-                        }
+                    const float rz = xyz_row[u][2];
+                    if (rz <= 0.001f) {
+                        continue;
+                    }
+                    if (depth_row != nullptr && depth_row[u] > 0.001f && rz > depth_row[u] + depth_tol) {
+                        continue; // occluded by observed scene depth
+                    }
+                    for (int c = 0; c < 3; ++c) {
+                        dst_row[u][c] = static_cast<uint8_t>((1.f - blend) * dst_row[u][c] + blend * src_row[u][c]);
                     }
                 }
             }
             writer.write(frame);
-            ++n;
         }
-        std::cout << "Wrote " << n << " frames to " << output_path << "\n";
-    }
-    catch (const std::exception &ex) {
+        writer.release();
+        std::cout << "Wrote " << n_frames << " frames to " << output_path.string() << "\n";
+    } catch (const std::exception &ex) {
         std::cerr << "Error: " << ex.what() << "\n";
         return 1;
     }

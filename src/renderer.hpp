@@ -4,7 +4,6 @@
 
 #include <Eigen/Core>
 #include <opencv2/opencv.hpp>
-
 #include <vector>
 
 namespace foundationpose {
@@ -39,22 +38,35 @@ class Renderer {
     void ensure_size(int width, int height);
 
     /**
-     * Render the mesh at each pose.
+     * Render the mesh at each pose into the renderer's current width_/height_
+     * target using full-frame projection (used by the demo renderer).
      *
      * @param poses     Candidate poses (object-in-camera), 4×4 column-major float.
      * @param K         Camera intrinsics.
      * @param rgb_out   Filled with B RGB images  (H, W, 3) CV_8UC3.
      * @param xyz_out   Filled with B XYZ maps    (H, W, 3) CV_32FC3.
      */
-    void render_batch(const std::vector<Eigen::Matrix4f> &poses,
-                      const std::array<float, 9> &K,
-                      std::vector<cv::Mat> &rgb_out,
-                      std::vector<cv::Mat> &xyz_out);
+    void render_batch(const std::vector<Eigen::Matrix4f> &poses, const std::array<float, 9> &K,
+                      std::vector<cv::Mat> &rgb_out, std::vector<cv::Mat> &xyz_out);
+
+    /**
+     * Render directly into crop targets (renderer width_/height_, normally
+     * 160×160) using upstream-style bbox2d clip transforms derived from
+     * `tf_to_crops`. K and source dimensions refer to the original frame; no
+     * full-resolution readback or post-warp is needed for rendered crops.
+     */
+    void render_batch_crops(const std::vector<Eigen::Matrix4f> &poses, const std::array<float, 9> &K, int src_width,
+                            int src_height, const std::vector<cv::Mat> &tf_to_crops, std::vector<cv::Mat> &rgb_out,
+                            std::vector<cv::Mat> &xyz_out);
 
   private:
     void init_egl();
     void init_gl();
     void init_attachments(); // (re)create FBO attachments for width_/height_
+    void upload_texture(const Mesh &mesh);
+    void render_batch_impl(const std::vector<Eigen::Matrix4f> &poses, const std::array<float, 9> &K, int src_width,
+                           int src_height, const std::vector<cv::Mat> *tf_to_crops, std::vector<cv::Mat> &rgb_out,
+                           std::vector<cv::Mat> &xyz_out);
     void destroy();
 
     int width_;
@@ -73,10 +85,14 @@ class Renderer {
     unsigned int vao_{0};
     unsigned int vbo_pos_{0};
     unsigned int vbo_norm_{0};
+    unsigned int vbo_uv_{0};
     unsigned int ibo_{0};
+    unsigned int texture_id_{0};
     unsigned int shader_program_{0};
 
     int n_indices_{0};
+    int n_vertices_{0};
+    bool has_texture_{false};
 };
 
 } // namespace foundationpose

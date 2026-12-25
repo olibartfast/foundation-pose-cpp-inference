@@ -179,6 +179,58 @@ pre-commit run --all-files   # clang-format + cppcheck
 
 ---
 
+## Demo apps
+
+### Sequence tracking (robot / YCB-V demos)
+
+`demo_app` mirrors upstream `run_demo.py`: it reads a scene with `rgb/`,
+`depth/` (uint16 mm), `masks/` (first-frame mask) and `cam_K.txt`, registers on
+frame 0, tracks every subsequent frame, writes `ob_in_cam/<frame>.txt`, draws
+a 3D bounding box + XYZ axes overlay, and writes `track_vis.mp4`.
+
+```bash
+./build/demo_app \
+  --mesh data/demo_data/mustard0/mesh/textured_simple.obj \
+  --scene data/demo_data/mustard0 \
+  --refiner data/refiner.onnx --scorer data/scorer.onnx \
+  --output-dir debug/mustard0
+```
+
+For a BOP YCB-V scene/object, convert the offline dataset layout first:
+
+```bash
+python3 deploy/prepare_bop_scene.py \
+  --bop-root data/ycbv/ycbv --scene 48 --obj 1 \
+  --out data/demo_data/ycbv_000048_obj_000001 --max-frames 75
+
+./build/demo_app --mesh data/demo_data/ycbv_000048_obj_000001/mesh.obj \
+  --scene data/demo_data/ycbv_000048_obj_000001 \
+  --refiner data/refiner.onnx --scorer data/scorer.onnx \
+  --output-dir debug/ycbv_000048_obj_000001
+```
+
+If you have the upstream checkpoint `config.yml` files, pass them with
+`--refiner-config <path> --scorer-config <path>` so normalizers, crop ratio,
+resize, and `normalize_xyz` are not assumed.
+
+### Pose-driven AR overlay
+
+```bash
+./build/overlay_app \
+  --mesh data/demo_data/mustard0/mesh/textured_simple.obj \
+  --rgb-dir data/demo_data/mustard0/rgb \
+  --poses-dir debug/mustard0/ob_in_cam \
+  --depth-dir data/demo_data/mustard0/depth \
+  --cam-k data/demo_data/mustard0/cam_K.txt \
+  --output debug/ar_overlay.mp4
+```
+
+Without `--depth-dir` the mesh is alpha-blended; with it, rendered pixels behind
+observed scene depth are occluded. The legacy scripted/fixed-pose `--video`
+mode remains available.
+
+---
+
 ## Contributing
 
 This repository follows trunk-based development on `main`: short-lived `change/<slug>` and `fix/<slug>` branches, releases from tested trunk commits, and optional stabilization-only `release/<version>` branches. See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, release, feature-flag, and backport contract.

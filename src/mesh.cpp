@@ -1,28 +1,64 @@
 #include "mesh.hpp"
 
+#include <algorithm>
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
-
-#include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <opencv2/opencv.hpp>
 #include <random>
 #include <stdexcept>
 #include <unordered_map>
 
 namespace foundationpose {
 
-Mesh load_mesh(const std::filesystem::path &path)
-{
-    Assimp::Importer importer;
-    const aiScene *scene = importer.ReadFile(
-        path.string(),
-        aiProcess_Triangulate | aiProcess_GenNormals | aiProcess_JoinIdenticalVertices |
-            aiProcess_FlipUVs);
+static void load_mesh_texture(const aiScene *scene, const aiMesh *ai_mesh, const std::filesystem::path &mesh_path,
+                              Mesh &mesh) {
+    if (mesh.has_texture() || ai_mesh->mMaterialIndex >= scene->mNumMaterials) {
+        return;
+    }
+    const aiMaterial *material = scene->mMaterials[ai_mesh->mMaterialIndex];
+    if (material == nullptr || material->GetTextureCount(aiTextureType_DIFFUSE) == 0) {
+        return;
+    }
+    aiString tex_path;
+    if (material->GetTexture(aiTextureType_DIFFUSE, 0, &tex_path) != AI_SUCCESS) {
+        return;
+    }
 
-    if (scene == nullptr || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0u ||
-        scene->mRootNode == nullptr) {
+    cv::Mat image;
+    if (const aiTexture *embedded = scene->GetEmbeddedTexture(tex_path.C_Str()); embedded != nullptr) {
+        if (embedded->mHeight == 0) {
+            cv::Mat encoded(1, static_cast<int>(embedded->mWidth), CV_8UC1, static_cast<void *>(embedded->pcData));
+            image = cv::imdecode(encoded, cv::IMREAD_COLOR);
+        } else {
+            cv::Mat rgba(static_cast<int>(embedded->mHeight), static_cast<int>(embedded->mWidth), CV_8UC4,
+                         static_cast<void *>(embedded->pcData));
+            cv::cvtColor(rgba, image, cv::COLOR_RGBA2BGR);
+        }
+    } else {
+        std::filesystem::path resolved(tex_path.C_Str());
+        if (resolved.is_relative()) {
+            resolved = mesh_path.parent_path() / resolved;
+        }
+        image = cv::imread(resolved.string(), cv::IMREAD_COLOR);
+    }
+    if (image.empty()) {
+        return;
+    }
+    cv::cvtColor(image, image, cv::COLOR_BGR2RGB);
+    mesh.texture_width = image.cols;
+    mesh.texture_height = image.rows;
+    mesh.texture_rgb.assign(image.data, image.data + image.total() * image.channels());
+}
+
+Mesh load_mesh(const std::filesystem::path &path) {
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(path.string(), aiProcess_Triangulate | aiProcess_GenNormals |
+                                                                aiProcess_JoinIdenticalVertices | aiProcess_FlipUVs);
+
+    if (scene == nullptr || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0u || scene->mRootNode == nullptr) {
         throw std::runtime_error("Failed to load mesh: " + std::string(importer.GetErrorString()));
     }
 
@@ -45,6 +81,7 @@ Mesh load_mesh(const std::filesystem::path &path)
                 mesh.uvs.push_back({uv.x, uv.y});
             }
         }
+        load_mesh_texture(scene, ai_mesh, path, mesh);
         for (unsigned int fi = 0; fi < ai_mesh->mNumFaces; ++fi) {
             const auto &face = ai_mesh->mFaces[fi];
             for (unsigned int idx = 0; idx < face.mNumIndices; ++idx) {
@@ -65,6 +102,8 @@ Mesh load_mesh(const std::filesystem::path &path)
         max_xyz = max_xyz.cwiseMax(v);
     }
     mesh.center = (min_xyz + max_xyz) / 2.f;
+    mesh.bbox_min = min_xyz;
+    mesh.bbox_max = max_xyz;
 
     // Shift vertices to origin
     for (auto &v : mesh.vertices) {
@@ -77,8 +116,7 @@ Mesh load_mesh(const std::filesystem::path &path)
     return mesh;
 }
 
-float compute_mesh_diameter(const std::vector<Eigen::Vector3f> &vertices, int n_sample)
-{
+float compute_mesh_diameter(const std::vector<Eigen::Vector3f> &vertices, int n_sample) {
     if (vertices.size() <= 2) {
         return 0.f;
     }
@@ -93,17 +131,15 @@ float compute_mesh_diameter(const std::vector<Eigen::Vector3f> &vertices, int n_
     float max_dist = 0.f;
     for (int i = 0; i < n; ++i) {
         for (int j = i + 1; j < n; ++j) {
-            const float d = (vertices[static_cast<size_t>(indices[i])] -
-                             vertices[static_cast<size_t>(indices[j])]).norm();
+            const float d =
+                (vertices[static_cast<size_t>(indices[i])] - vertices[static_cast<size_t>(indices[j])]).norm();
             max_dist = std::max(max_dist, d);
         }
     }
     return max_dist;
 }
 
-std::vector<Eigen::Vector3f> voxel_downsample(const std::vector<Eigen::Vector3f> &vertices,
-                                               float vox_size)
-{
+std::vector<Eigen::Vector3f> voxel_downsample(const std::vector<Eigen::Vector3f> &vertices, float vox_size) {
     std::unordered_map<uint64_t, Eigen::Vector3f> grid;
     grid.reserve(vertices.size());
 
@@ -111,8 +147,7 @@ std::vector<Eigen::Vector3f> voxel_downsample(const std::vector<Eigen::Vector3f>
         const int64_t ix = static_cast<int64_t>(std::floor(v.x() / vox_size));
         const int64_t iy = static_cast<int64_t>(std::floor(v.y() / vox_size));
         const int64_t iz = static_cast<int64_t>(std::floor(v.z() / vox_size));
-        return static_cast<uint64_t>((ix & 0x1FFFFF) | ((iy & 0x1FFFFF) << 21) |
-                                     ((iz & 0x1FFFFF) << 42));
+        return static_cast<uint64_t>((ix & 0x1FFFFF) | ((iy & 0x1FFFFF) << 21) | ((iz & 0x1FFFFF) << 42));
     };
 
     for (const auto &v : vertices) {

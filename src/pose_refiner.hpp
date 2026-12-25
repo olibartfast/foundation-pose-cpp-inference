@@ -18,12 +18,10 @@ namespace foundationpose {
  */
 class PoseRefiner {
   public:
-    explicit PoseRefiner(const std::filesystem::path &model_path,
-                         const RefinerConfig &cfg = RefinerConfig{});
+    explicit PoseRefiner(const std::filesystem::path &model_path, const RefinerConfig &cfg = RefinerConfig{});
 
     // Test-friendly constructor: inject a mock backend
-    PoseRefiner(std::unique_ptr<backend::InferenceBackend> backend,
-                const RefinerConfig &cfg = RefinerConfig{});
+    PoseRefiner(std::unique_ptr<backend::InferenceBackend> backend, const RefinerConfig &cfg = RefinerConfig{});
 
     /**
      * Refine a batch of candidate poses.
@@ -36,14 +34,13 @@ class PoseRefiner {
      * @param K             Camera intrinsics.
      * @param mesh_diameter Mesh diameter in metres.
      */
-    void refine(std::vector<Eigen::Matrix4f> &poses, const Mesh &mesh, Renderer &renderer,
-                const cv::Mat &rgb, const cv::Mat &xyz_map, const Intrinsics &K,
-                float mesh_diameter);
+    void refine(std::vector<Eigen::Matrix4f> &poses, const Mesh &mesh, Renderer &renderer, const cv::Mat &rgb,
+                const cv::Mat &xyz_map, const Intrinsics &K, float mesh_diameter, int iterations);
 
   private:
     std::unique_ptr<backend::InferenceBackend> backend_;
     RefinerConfig cfg_;
-    std::vector<int64_t> input_shape_; // [B, 4, H, W]
+    std::vector<int64_t> input_shape_; // [B, 6, 160, 160]
 };
 
 } // namespace foundationpose

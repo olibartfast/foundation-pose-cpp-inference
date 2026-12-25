@@ -29,7 +29,14 @@ Status values: `idea` · `planned` · `in progress` · `done` · `blocked` · `d
 - Outcome: YCB-V BOP subset fetched; preprocessing demo on real depth; AR overlay on pexels clip; first reported (not tuned) 6DoF errors vs GT.
 - Spec: `specs/2026-10-13-real-data/`
 
+## Phase 6 — Demo parity + sequence demos
+- Status: in progress (parity fixes, demo_app, pose-driven overlay, BOP scene prep landed; real-model clip validation blocked by missing weights/demo_data/GPU)
+- Outcome: upstream-equivalent preprocessing/crop/pose/renderer path; C++ register→track demo app; sequence AR overlay with depth occlusion; BOP-to-demo converter.
+- Evidence: `specs/2026-12-25-demo-parity/validation.md` (unit/EGL/synthetic checks pass; real `mustard0`/YCB-V clips UNRUN).
+- Spec: `specs/2026-12-25-demo-parity/`
+
 ## Deferred / Revisit
 - [Tracking-loss recovery + scorer-gated re-init (needs Phase 2 E2E numbers first)]
+- [Real-model demo parity validation on GPU with downloaded FoundationPose weights + demo_data/YCB-V]
 
 _Revision: 2026-10-12 — initial roadmap, Phase 1 in progress_

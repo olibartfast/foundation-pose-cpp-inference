@@ -1,15 +1,14 @@
+#include "config_io.hpp"
 #include "foundation_pose_estimator.hpp"
-
-#include <opencv2/opencv.hpp>
 
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <opencv2/opencv.hpp>
 #include <stdexcept>
 #include <string>
 
-static void print_usage(const char *prog)
-{
+static void print_usage(const char *prog) {
     std::cerr << "Usage: " << prog << "\n"
               << "  --mesh       <path>   Object mesh (.obj or .ply)\n"
               << "  --refiner    <path>   RefineNet ONNX model\n"
@@ -19,13 +18,14 @@ static void print_usage(const char *prog)
               << "  --mask       <path>   Object mask (8-bit, >0 = object)\n"
               << "  --fx --fy --cx --cy   Camera intrinsics\n"
               << "  [--output    <path>]  Output pose text file (default: pose.txt)\n"
+              << "  [--refiner-config <p>] Optional checkpoint config.yml for refiner\n"
+              << "  [--scorer-config <p>]  Optional checkpoint config.yml for scorer\n"
               << "  [--views <n>]         Icosphere viewpoints (default 40)\n"
               << "  [--inplane <deg>]     In-plane step degrees (default 60)\n"
               << "  [--reg-iters <n>]     Register refine iterations (default 5)\n";
 }
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
     std::filesystem::path mesh_path;
     std::filesystem::path refiner_path;
     std::filesystem::path scorer_path;
@@ -33,6 +33,8 @@ int main(int argc, char **argv)
     std::filesystem::path depth_path;
     std::filesystem::path mask_path;
     std::filesystem::path output_path{"pose.txt"};
+    std::filesystem::path refiner_config_path;
+    std::filesystem::path scorer_config_path;
     float fx = 0.f;
     float fy = 0.f;
     float cx = 0.f;
@@ -49,30 +51,47 @@ int main(int argc, char **argv)
             }
             return {argv[++i]};
         };
-        if (arg == "--mesh") { mesh_path = next(); }
-        else if (arg == "--refiner") { refiner_path = next(); }
-        else if (arg == "--scorer") { scorer_path = next(); }
-        else if (arg == "--rgb") { rgb_path = next(); }
-        else if (arg == "--depth") { depth_path = next(); }
-        else if (arg == "--mask") { mask_path = next(); }
-        else if (arg == "--output") { output_path = next(); }
-        else if (arg == "--fx") { fx = std::stof(next()); }
-        else if (arg == "--fy") { fy = std::stof(next()); }
-        else if (arg == "--cx") { cx = std::stof(next()); }
-        else if (arg == "--cy") { cy = std::stof(next()); }
-        else if (arg == "--views") { min_n_views = std::stoi(next()); }
-        else if (arg == "--inplane") { inplane_step = std::stoi(next()); }
-        else if (arg == "--reg-iters") { reg_iters = std::stoi(next()); }
-        else {
+        if (arg == "--mesh") {
+            mesh_path = next();
+        } else if (arg == "--refiner") {
+            refiner_path = next();
+        } else if (arg == "--scorer") {
+            scorer_path = next();
+        } else if (arg == "--rgb") {
+            rgb_path = next();
+        } else if (arg == "--depth") {
+            depth_path = next();
+        } else if (arg == "--mask") {
+            mask_path = next();
+        } else if (arg == "--output") {
+            output_path = next();
+        } else if (arg == "--refiner-config") {
+            refiner_config_path = next();
+        } else if (arg == "--scorer-config") {
+            scorer_config_path = next();
+        } else if (arg == "--fx") {
+            fx = std::stof(next());
+        } else if (arg == "--fy") {
+            fy = std::stof(next());
+        } else if (arg == "--cx") {
+            cx = std::stof(next());
+        } else if (arg == "--cy") {
+            cy = std::stof(next());
+        } else if (arg == "--views") {
+            min_n_views = std::stoi(next());
+        } else if (arg == "--inplane") {
+            inplane_step = std::stoi(next());
+        } else if (arg == "--reg-iters") {
+            reg_iters = std::stoi(next());
+        } else {
             std::cerr << "Unknown argument: " << arg << "\n";
             print_usage(argv[0]);
             return 1;
         }
     }
 
-    if (mesh_path.empty() || refiner_path.empty() || scorer_path.empty() ||
-        rgb_path.empty() || depth_path.empty() || mask_path.empty() ||
-        fx == 0.f || fy == 0.f) {
+    if (mesh_path.empty() || refiner_path.empty() || scorer_path.empty() || rgb_path.empty() || depth_path.empty() ||
+        mask_path.empty() || fx == 0.f || fy == 0.f) {
         print_usage(argv[0]);
         return 1;
     }
@@ -105,8 +124,9 @@ int main(int argc, char **argv)
         cfg.min_n_views = min_n_views;
         cfg.inplane_step = inplane_step;
         cfg.register_refine_iter = reg_iters;
-        foundationpose::FoundationPoseEstimator estimator(refiner_path, scorer_path, mesh_path,
-                                                          cfg);
+        foundationpose::load_refiner_config_file(refiner_config_path, cfg.refiner);
+        foundationpose::load_scorer_config_file(scorer_config_path, cfg.scorer);
+        foundationpose::FoundationPoseEstimator estimator(refiner_path, scorer_path, mesh_path, cfg);
 
         // Run registration
         std::cout << "Running pose registration...\n";
@@ -119,13 +139,14 @@ int main(int argc, char **argv)
         for (int r = 0; r < 4; ++r) {
             for (int c = 0; c < 4; ++c) {
                 ofs << pose(r, c);
-                if (c < 3) { ofs << " "; }
+                if (c < 3) {
+                    ofs << " ";
+                }
             }
             ofs << "\n";
         }
         std::cout << "Pose saved to " << output_path << "\n";
-    }
-    catch (const std::exception &ex) {
+    } catch (const std::exception &ex) {
         std::cerr << "Error: " << ex.what() << "\n";
         return 1;
     }
