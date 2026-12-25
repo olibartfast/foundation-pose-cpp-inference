@@ -54,9 +54,9 @@ applications needed to reproduce upstream `robot_mustard.mp4`,
   masks).
 - Exact AR-maze scene assets (not shipped upstream; replacement AR scene uses
   tracked poses + depth occlusion).
-- TensorRT engines on GPUs with < profile batch 240; larger-GPU profile tuning
-  remains a hardware-specific validation step (env-configured bounds shipped;
-  no NVIDIA GPU in validation environment).
+- TensorRT engines with full 240-hypothesis profile on 8 GB Orin Nano;
+  profile-64 reduced-hyp TRT path is validated on remote Jetson Orin Nano,
+  while `FP_TRT_MAX_BATCH=256` full-profile engine build exceeded 300 s there.
 - Exact upstream AR maze scene capture (not published); replacement AR overlay
   uses tracked demo poses with depth occlusion.
 

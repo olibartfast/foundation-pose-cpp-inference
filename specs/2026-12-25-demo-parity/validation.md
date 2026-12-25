@@ -58,10 +58,28 @@ python3 -m py_compile deploy/prepare_bop_scene.py deploy/ycbv_accuracy.py deploy
   (object 1 frame 36 was 17.2° at reduced hypotheses; full defaults give
   5.41° above). Visually inspected frame 1: GT and Ours mesh overlays match the
   observation.
-- [ ] [V-10] TensorRT build/inference on GPU with env-configurable profile:
-  **UNRUN** — no NVIDIA GPU in this environment (`nvidia-smi` absent; only
-  AMD iGPU). ONNX Runtime CPU path and CMake default build are verified;
-  `FP_TRT_{MIN,OPT,MAX}_BATCH` code path requires a GPU build to compile/run.
+- [x] [V-10] TensorRT validation on remote **Jetson Orin Nano Super** (`oli@100.122.149.16`,
+  8 GB unified memory, 6 cores, JetPack R39.2.0, CUDA 13.2, system TensorRT
+  10.16.2):
+  - CMake TensorRT build with system headers/libs symlinked into
+    `build/_deps/TensorRT-10.13.3.9/{include,lib}` (plus CMake CUDA-include
+    fix `92e110e`) succeeded.
+  - Remote unit tests **24/24 pass**.
+  - Remote integration tests with TRT backend + real ONNX models: **2 passed,
+    1 skipped** (`BackendLoadsRealOnnx` skipped because ONNX Runtime was OFF);
+    `RegisterAndTrackOnSampleData` passed in 278 s including first-time engine
+    build; cached engines `data/refiner.trt` 71.5 MB / `data/scorer.trt` 67.2 MB
+    (profile max 64) subsequently reuse.
+  - Remote YCB-V accuracy (12-hyp/5-iter config, TRT): frame 1 1.02 cm/4.81°,
+    frame 36 0.93 cm/17.24°, frame 47 0.93 cm/4.37° (matches CPU).
+  - Remote mustard0 737-frame TRT clip: register **684.5 ms**, tracking
+    **109.1 ms/frame = 9.2 FPS** (2 refine iters), 1m41 wall including video
+    encode; output `~/fp_work/out/robot_mustard_trt.mp4` (640×480, 30 FPS,
+    737 frames, 24.5667 s).
+  - Full 240-hypothesis TRT scorer profile attempt (`FP_TRT_MAX_BATCH=256`)
+    exceeded a 300 s engine-build timeout on Orin; restored profile-max-64
+    engines. Full 240-hyp TRT registration remains untested on this hardware;
+    reduced-profile path is verified.
 
 ## Evidence Log
 | ID | Command/Check | Result | Date | Notes |
@@ -75,7 +93,7 @@ python3 -m py_compile deploy/prepare_bop_scene.py deploy/ycbv_accuracy.py deploy
 | V-7 | mustard0 737-frame tracking clip | pass | 2026-12-25 | 4.3 FPS tracking on CPU |
 | V-8 | mustard0 463-frame depth-occluded AR clip | pass | 2026-12-25 | 6.9 s render |
 | V-9 | YCB-V multi-object 3-panel clip | pass | 2026-12-25 | 15 object/frame errors logged |
-| V-10 | TensorRT GPU run | blocked | 2026-12-25 | no NVIDIA GPU |
+| V-10 | TensorRT Jetson Orin Nano build/tests/clip | pass | 2026-12-25 | TRT 10.16.2; tests pass; 9.2 FPS tracking; max-256 engine build timed out at 300 s |
 
 ## External Assets Used (not committed; git-ignored/downloaded)
 - `/home/oli/fp_work/assets/weights/{2023-10-28-18-33-37,2024-01-11-20-02-45}`
@@ -94,6 +112,10 @@ python3 -m py_compile deploy/prepare_bop_scene.py deploy/ycbv_accuracy.py deploy
   were checked against the upstream asset.
 - YCB multi-object demo uses reduced 12-hypothesis/5-iteration config for
   runtime; full-default accuracy is recorded separately in V-5.
+- Remote Jetson TensorRT build needed `-Wno-array-bounds -Wno-stringop-overflow`
+  for Assimp with GCC 13.3 `-Werror`; system TRT 10.16.2 headers/libs were
+  symlinked into the path CMake probes. Profile max >64 requires a longer
+  engine build / more memory on Orin; profile-64 reduced-hyp path is verified.
 - Bug fixes discovered during real-asset validation:
   - `normalize_xyz=true` requires raw refiner trans × `mesh_diameter/2` (no
     `tanh`/normalizer); fixed in `decode_translation_delta`.
