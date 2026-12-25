@@ -313,7 +313,8 @@ python3 deploy/ycbv_scene_demo.py \
 The script converts BOP meshes with their diffuse textures, runs
 `inference_app` per object/mask, renders GT and estimated meshes through
 `overlay_app --untextured`, and writes an `Observation | GT | Ours` video in
-the upstream `ycbv_tracking_c.mp4` panel format.
+the upstream `ycbv_tracking_c.mp4` panel format. Pass `--stats` to draw the
+frame/object count and mean translation/rotation error on the Observation panel.
 
 ---
 

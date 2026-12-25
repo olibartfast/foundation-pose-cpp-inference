@@ -86,6 +86,23 @@ def run_overlay(overlay_app: str, mesh: Path, rgb_png: Path, pose_txt: Path,
     return frame
 
 
+def draw_stats_box(img: np.ndarray, lines: list[str]) -> None:
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    scale, thickness = 0.55, 1
+    sizes = [cv2.getTextSize(line, font, scale, thickness) for line in lines]
+    width = max(s[0][0] for s in sizes) + 20
+    line_h = max(s[0][1] + s[1] for s in sizes) + 8
+    height = line_h * len(lines) + 12
+    overlay = img.copy()
+    cv2.rectangle(overlay, (8, 8), (8 + width, 8 + height), (0, 0, 0), -1)
+    img[:] = cv2.addWeighted(overlay, 0.55, img, 0.45, 0)
+    y = 8 + 8 + sizes[0][0][1]
+    for line in lines:
+        cv2.putText(img, line, (18, y), font, scale, (0, 0, 0), thickness + 2, cv2.LINE_AA)
+        cv2.putText(img, line, (18, y), font, scale, (255, 255, 255), thickness, cv2.LINE_AA)
+        y += line_h
+
+
 def render_panel(base_bgr: np.ndarray, renderings: list[np.ndarray], label: str,
                  bg_scale: float) -> np.ndarray:
     panel = (base_bgr.astype(np.float32) * bg_scale).clip(0, 255).astype(np.uint8)
@@ -118,6 +135,8 @@ def main() -> int:
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--out", default="data/ycbv_scene_demo.mp4")
     ap.add_argument("--hold-frames", type=int, default=15)
+    ap.add_argument("--stats", action="store_true",
+                    help="Overlay frame/object count and mean pose error on Observation panel")
     args = ap.parse_args()
 
     bop_root = Path(args.bop_root)
@@ -160,6 +179,7 @@ def main() -> int:
 
             gt_renderings = []
             ours_renderings = []
+            frame_errors: list[tuple[float, float]] = []
             gts = gt_all[str(frame_num)]
             # Draw farther objects first so nearer ones overwrite in 2D.
             order = sorted(range(len(gts)), key=lambda i: -gts[i]["cam_t_m2c"][2])
@@ -208,6 +228,7 @@ def main() -> int:
                 rot_deg = rot_err_deg(est_pose[:3, :3], gt_pose[:3, :3], syms)
                 print(f"scene={args.scene} frame={stem} obj={obj_id} "
                       f"trans_cm={trans_cm:.2f} rot_deg={rot_deg:.2f}", flush=True)
+                frame_errors.append((trans_cm, rot_deg))
 
                 obj_work = frame_dir / f"obj_{obj_id:06d}"
                 gt_img = run_overlay(args.overlay_app, mesh_path, rgb_path,
@@ -220,6 +241,13 @@ def main() -> int:
                 ours_renderings.append(est_img)
 
             obs_panel = render_panel(base_bgr, [], "Observation", 1.0)
+            if args.stats:
+                mean_t = float(np.mean([e[0] for e in frame_errors])) if frame_errors else 0.0
+                mean_r = float(np.mean([e[1] for e in frame_errors])) if frame_errors else 0.0
+                draw_stats_box(obs_panel, [
+                    f"YCB-V scene {args.scene:06d} | frame {stem}",
+                    f"Objects: {len(frame_errors)} | Mean err: {mean_t:.2f} cm / {mean_r:.2f} deg",
+                ])
             gt_panel = render_panel(base_bgr, gt_renderings, "GT", 0.35)
             ours_panel = render_panel(base_bgr, ours_renderings, "Ours", 0.35)
             frame = np.hstack([obs_panel, gt_panel, ours_panel])
