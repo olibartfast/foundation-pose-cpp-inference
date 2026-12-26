@@ -47,5 +47,7 @@ For demo scenes and datasets, see the [main README](../README.md).
 
 ## License
 
-The repository currently has no `LICENSE` file, so reuse terms for this
-fixture are not stated.
+Original repository code and documentation are licensed under the
+[MIT License](../LICENSE). Upstream FoundationPose code and pretrained weights
+are not included here and remain under NVIDIA's non-commercial Source Code
+License; see the License section of the [main README](../README.md#license).

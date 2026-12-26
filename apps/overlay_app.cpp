@@ -305,6 +305,10 @@ int main(int argc, char **argv) {
                 v *= mesh_scale;
             }
         }
+        // load_mesh shifts vertices by -mesh.center; pose files are expressed in
+        // the original mesh frame, so convert file/native poses for rendering.
+        Eigen::Matrix4f to_centered = Eigen::Matrix4f::Identity();
+        to_centered.topRightCorner<3, 1>() = mesh.center;
         foundationpose::Intrinsics K = load_intrinsics(cam_k_path, fx, fy, cx, cy);
 
         std::vector<cv::Mat> rgb_pool;
@@ -399,12 +403,15 @@ int main(int argc, char **argv) {
             }
 
             Eigen::Matrix4f pose = Eigen::Matrix4f::Identity();
+            bool pose_from_file = false;
             if (sequence_mode) {
                 pose = frame_poses[n];
+                pose_from_file = true;
             } else if (!pose_path.empty()) {
                 if (!load_pose_file(pose_path, pose)) {
                     throw std::runtime_error("Cannot open/parse pose file: " + pose_path.string());
                 }
+                pose_from_file = true;
             } else {
                 const float angle = static_cast<float>(n) / static_cast<float>(std::max<size_t>(1, n_frames)) * 2.f *
                                     std::numbers::pi_v<float>;
@@ -413,10 +420,11 @@ int main(int argc, char **argv) {
                                                  .toRotationMatrix();
                 pose.topRightCorner<3, 1>() = Eigen::Vector3f{0.f, 0.f, 0.5f};
             }
+            const Eigen::Matrix4f render_pose = pose_from_file ? pose * to_centered : pose;
 
             std::vector<cv::Mat> rgb_renders;
             std::vector<cv::Mat> xyz_renders;
-            renderer.render_batch({pose}, K, rgb_renders, xyz_renders);
+            renderer.render_batch({render_pose}, K, rgb_renders, xyz_renders);
             cv::Mat render_bgr;
             cv::cvtColor(rgb_renders[0], render_bgr, cv::COLOR_RGB2BGR);
             const cv::Mat &xyz = xyz_renders[0];

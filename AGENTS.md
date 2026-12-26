@@ -26,10 +26,11 @@ orchestrates the two separately exported models plus C++ depth preprocessing, EG
 rendering/cropping, pose composition, and candidate selection.
 
 - **Global inputs:**
-  - `register_pose(rgb, depth, mask, K)`: RGB frame, float32 depth in metres,
-    first-frame object mask, camera intrinsics `K`, mesh + estimator config.
-  - `track(rgb, depth, K)`: RGB frame, float32 depth in metres, camera intrinsics `K`,
-    mesh + estimator config, previous frame pose.
+  - `register_pose(rgb, depth, mask, K)`: BGR frame (`cv::Mat`, OpenCV convention),
+    float32 depth in metres, first-frame object mask, camera intrinsics `K`, mesh +
+    estimator config.
+  - `track(rgb, depth, K)`: BGR frame (`cv::Mat`), float32 depth in metres, camera
+    intrinsics `K`, mesh + estimator config, previous frame pose.
 - **Intermediate handoff:** RefineNet consumes `A` (rendered) and `B` (observed)
   6-channel crops `(B,6,160,160)` and outputs `trans (B,3)`, `rot (B,3)`. C++ applies
   them as egocentric deltas (`new_pose = delta_pose @ old_pose`), renders/warps new
@@ -68,8 +69,10 @@ flowchart TD
   - Inputs, in order: `A`, `B` — float32, `(B,6,160,160)`, dynamic batch `B`.
   - RefineNet outputs, in order: `trans`, `rot` — float32, `(B,3)`, dynamic batch.
   - ScoreNet output: `score` — float32, `(B,)`, dynamic batch.
-  - See `README.md` § "Global pipeline contract", "Model I/O contract" and
-    `validate_model_io()` in `include/foundationpose/backends/inference_backend.hpp`.
+  - See `docs/pipeline-contract.md` and `validate_model_io()` in
+    `include/foundationpose/backends/inference_backend.hpp`.
+  - RefineNet is chunked (`--batch-size`, default 64); ScoreNet evaluates all
+    candidates in one batch (max 64 on default TensorRT profile).
 
 ### Pose Output and Downstream Usage
 - **Output convention:** `T_cam_obj` is a 4×4 object-in-camera pose `[R t; 0 1]`
@@ -84,16 +87,17 @@ flowchart TD
 - **`overlay_app` (AR overlay):** sequence mode consumes `--poses-dir/<stem>.txt`
   matching `--rgb-dir` frames, renders textured/untextured mesh at the pose with the
   same `K`, alpha-blends (`--blend`), optionally occludes with `--depth-dir`
-  (`--depth-tol`), supports `--mesh-scale` virtual objects, `--inset-original`, and
-  single-pose `--video --pose`; inference/mask not needed at overlay time.
+  (`--depth-tolerance`), supports `--mesh-scale` virtual objects, `--inset-original`,
+  and single-pose `--video --pose`; inference/mask not needed at overlay time.
 - **`deploy/ycbv_scene_demo.py`:** runs `inference_app` per object/mask, uses poses for
   error stats and renders GT/Ours via `overlay_app --untextured` into
   `Observation | GT | Ours` panels. **`deploy/ycbv_accuracy.py`:** one-frame probe
   comparing translation (cm) and rotation (deg, symmetry-aware) with GT.
 - **Other consumers:** compose with user camera extrinsics (`T_base_obj = T_base_cam @
-  T_cam_obj`) for robot/base frames; for recentered renderer meshes use
-  `T_cam_centered = T_cam_obj @ T(+mesh.center)` (demo converters center meshes at
-  origin).
+  T_cam_obj`) for robot/base frames. `load_mesh()` centers vertices and stores the
+  offset in `mesh.center`; `demo_app --dual-view` and `overlay_app` convert pose
+  files with `T_cam_centered = T_cam_obj @ T(+mesh.center)`. Converter scripts scale
+  to metres but do not re-center meshes.
 
 ## Architecture & Technology Stack
 
@@ -107,7 +111,7 @@ flowchart TD
 
 ### Tech Stack
 - **Language:** C++20 (GCC 12+ / Clang 16+)
-- **Build System:** CMake 3.18+
+- **Build System:** CMake ≥ 3.21 for presets (`CMakeLists.txt` minimum 3.18)
 - **Inference:** ONNX Runtime 1.21.0, TensorRT 10.13.3.9
 - **Graphics:** OpenGL/EGL (Mesa/NVIDIA)
 - **Computer Vision:** OpenCV
