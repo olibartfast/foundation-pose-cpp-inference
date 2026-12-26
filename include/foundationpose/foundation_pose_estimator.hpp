@@ -39,6 +39,13 @@ class FoundationPoseEstimator {
 
     /**
      * Estimate pose from scratch given an object mask (first frame).
+     *
+     * Returns T_cam_obj: a 4×4 object-in-camera pose mapping original mesh
+     * coordinates to camera coordinates (p_cam = R * p_mesh + t, metres,
+     * +X right / +Y down / +Z forward). Save as row-major 4×4 text for
+     * demo_app/overlay_app/accuracy tools, or compose with a camera extrinsic
+     * (T_base_obj = T_base_cam * T_cam_obj) for robot/base frames.
+     *
      * @param rgb   BGR image CV_8UC3.
      * @param depth Float32 depth in metres CV_32F.
      * @param mask  Binary object mask CV_8UC1 or CV_32F (>0 = object).
@@ -50,6 +57,10 @@ class FoundationPoseEstimator {
 
     /**
      * Track pose from the previous frame (no mask needed after the first frame).
+     * Returns T_cam_obj in the same convention as register_pose(); suitable for
+     * drawing bbox/axes by projection with K, writing per-frame pose files for
+     * overlay_app (AR overlay), or transforming to a robot/base frame.
+     *
      * @returns Updated 4×4 object-in-camera pose.
      */
     [[nodiscard]] Eigen::Matrix4f track(const cv::Mat &rgb, const cv::Mat &depth, const Intrinsics &K);

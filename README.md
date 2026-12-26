@@ -269,6 +269,36 @@ flowchart LR
 | **`deploy/ycbv_accuracy.py`** | Runs one-frame registration and compares the output pose with GT: translation error `||t_est - t_gt||` (metres, reported in cm) and rotation error `acos(clamp((trace(R_est R_gt^T) - 1) / 2, -1, 1))` in degrees, with object symmetry handling for BOP objects. |
 | **Downstream robotics / AR / rendering** | Treat the pose as `T_cam_obj`: project mesh points with `K`, align scene geometry with `p_cam = R*p_mesh + t`, or transform into a robot/base frame via `T_base_cam @ T_cam_obj`. |
 
+#### 6D tracking recipe
+
+1. Call `register_pose(rgb0, depth0, mask0, K)` on the first frame, then
+   `track(rgb, depth, K)` on each subsequent frame. `demo_app` does this for you
+   and writes the result per frame to `ob_in_cam/<rgb_stem>.txt`.
+2. To draw a 2D pose overlay (as `demo_app` does), transform mesh bounding-box
+   corners/axes with `T_cam_obj` and project with `K`:
+   `u = fx * X / Z + cx`, `v = fy * Y / Z + cy`.
+3. To consume the tracking result in robotics/world coordinates, apply your
+   calibrated camera extrinsic: `T_base_obj = T_base_cam @ T_cam_obj`.
+4. The same pose folder can be replayed as a rendered mesh by passing
+   `--poses-dir <...>/ob_in_cam` to `overlay_app` (or `--dual-view` in
+   `demo_app`).
+
+#### AR overlay recipe
+
+1. Produce per-frame pose files named `<rgb_stem>.txt` (from `demo_app`,
+   `inference_app`, or your own pose source). The file name must match the
+   corresponding `--rgb-dir` frame stem.
+2. Run `overlay_app` with `--mesh`, `--rgb-dir`, `--poses-dir`, `--cam-k`, and
+   `--output`; it renders the mesh with EGL at each frame's `T_cam_obj` and
+   `K`, then alpha-blends it into the camera frame.
+3. Optional controls: `--depth-dir` for depth-aware occlusion (`--depth-tol`),
+   `--mesh-scale` for a differently sized virtual mesh, `--blend 1.0`,
+   `--untextured` for GT-vs-estimate comparisons, and `--inset-original` for a
+   red-bordered original-view inset.
+4. No mask or neural inference is needed at the overlay stage; only images,
+   optional depth, `K`, mesh, and the 4×4 pose files. See the full runnable
+   command in [Pose-driven AR overlay](#pose-driven-ar-overlay).
+
 ### Rendering
 
 Offscreen OpenGL rendering via **EGL** (no display required, headless-safe). Renders are batched at 512 poses per call and produce an RGB image and an XYZ map for each candidate pose. Both rendered and observed patches are warped to 160×160 using a perspective crop transform computed from the projected 3D bounding box.
@@ -337,7 +367,9 @@ pre-commit run --all-files   # clang-format + cppcheck
 ## Demo apps
 
 These demo applications are intended to **reproduce the upstream
-[FoundationPose demo videos](https://github.com/NVlabs/FoundationPose#demos)** with the C++ inference engine:
+[FoundationPose demo videos](https://github.com/NVlabs/FoundationPose#demos)** with the C++ inference engine.
+For the pose output contract and how each demo consumes the 4×4 `T_cam_obj` result,
+see [Pose output and downstream usage](#pose-output-and-downstream-usage).
 
 - Robotic application demo: `robot_mustard.mp4` — `demo_app` register-then-track
   sequence with pose overlay ([demo data](https://drive.google.com/drive/folders/1pRyFmxYXmAnpku7nGRioZaKrVJtIsroP) `demo_data/mustard0`, upstream [`run_demo.py`](https://github.com/NVlabs/FoundationPose/blob/main/run_demo.py)).
