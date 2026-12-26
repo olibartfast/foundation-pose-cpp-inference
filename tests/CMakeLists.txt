@@ -2,6 +2,7 @@
 add_executable(unit_tests
     unit/test_processing_utils.cpp
     unit/test_pipeline_parity.cpp
+    unit/test_model_contract.cpp
 )
 set_target_properties(unit_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_options(unit_tests PRIVATE ${PROJECT_WARNING_FLAGS})

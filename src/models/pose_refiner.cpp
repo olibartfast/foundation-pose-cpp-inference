@@ -1,17 +1,20 @@
-#include <foundationpose/pose_refiner.hpp>
-
-#include <foundationpose/processing_utils.hpp>
-#include <pose/rotation_grid.hpp>
-
 #include <algorithm>
 #include <cmath>
+#include <foundationpose/pose_refiner.hpp>
+#include <foundationpose/processing_utils.hpp>
+#include <pose/rotation_grid.hpp>
 #include <stdexcept>
 
 namespace foundationpose {
 
 PoseRefiner::PoseRefiner(const std::filesystem::path &model_path, const RefinerConfig &cfg)
     : backend_(backend::create_backend()), cfg_(cfg) {
-    input_shape_ = backend_->initialize(model_path, {1, 6, cfg_.input_height, cfg_.input_width});
+    const std::vector<int64_t> expected_shape{1, 6, cfg_.input_height, cfg_.input_width};
+    input_shape_ = backend_->initialize(model_path, expected_shape);
+    const auto kind = backend::validate_model_io(backend_->get_io_contract(), expected_shape, model_path.string());
+    if (kind != backend::ModelKind::Refiner) {
+        throw std::runtime_error(model_path.string() + ": expected Refiner model with outputs (trans, rot)");
+    }
 }
 
 PoseRefiner::PoseRefiner(std::unique_ptr<backend::InferenceBackend> backend, const RefinerConfig &cfg)
@@ -65,6 +68,13 @@ void PoseRefiner::refine(std::vector<Eigen::Matrix4f> &poses, const Mesh &mesh, 
 
             const std::vector<int64_t> shape{n, 6, H, W};
             backend_->run_inference(tensor_A, tensor_B, shape);
+            if (backend_->get_output_count() != 2) {
+                throw std::runtime_error("PoseRefiner: model must produce 2 outputs (trans, rot)");
+            }
+            const std::vector<int64_t> expected_output{static_cast<int64_t>(n), 3};
+            if (backend_->get_output_shape(0) != expected_output || backend_->get_output_shape(1) != expected_output) {
+                throw std::runtime_error("PoseRefiner: unexpected output shape; expected trans/rot (N, 3)");
+            }
 
             // 6. Read trans (n,3) and rot (n,3 axis-angle) outputs
             std::vector<float> trans_data(static_cast<size_t>(n * 3));

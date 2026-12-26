@@ -1,11 +1,10 @@
-#include <foundationpose/foundation_pose_estimator.hpp>
-#include <foundationpose/processing_utils.hpp>
-#include <foundationpose/renderer.hpp>
-
 #include <Eigen/LU>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <foundationpose/foundation_pose_estimator.hpp>
+#include <foundationpose/processing_utils.hpp>
+#include <foundationpose/renderer.hpp>
 #include <gtest/gtest.h>
 #include <random>
 #include <vector>
@@ -224,6 +223,8 @@ TEST(FoundationPoseIntegration, BackendLoadsRealOnnx) {
     // --- Refiner: two outputs, trans (2,3) and rot (2,3) ---
     OnnxRuntimeBackend refiner;
     refiner.initialize(refiner_path, input_shape);
+    EXPECT_EQ(foundationpose::backend::validate_model_io(refiner.get_io_contract(), input_shape, "refiner.onnx"),
+              foundationpose::backend::ModelKind::Refiner);
     refiner.run_inference(input_A, input_B, input_shape);
 
     ASSERT_EQ(refiner.get_output_count(), 2u);
@@ -240,6 +241,8 @@ TEST(FoundationPoseIntegration, BackendLoadsRealOnnx) {
     // --- Scorer: single rank-1 output (2,) ---
     OnnxRuntimeBackend scorer;
     scorer.initialize(scorer_path, input_shape);
+    EXPECT_EQ(foundationpose::backend::validate_model_io(scorer.get_io_contract(), input_shape, "scorer.onnx"),
+              foundationpose::backend::ModelKind::Scorer);
     scorer.run_inference(input_A, input_B, input_shape);
 
     ASSERT_EQ(scorer.get_output_count(), 1u);

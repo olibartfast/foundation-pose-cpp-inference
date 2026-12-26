@@ -1,12 +1,17 @@
 #include <foundationpose/pose_scorer.hpp>
-
 #include <foundationpose/processing_utils.hpp>
+#include <stdexcept>
 
 namespace foundationpose {
 
 PoseScorer::PoseScorer(const std::filesystem::path &model_path, const ScorerConfig &cfg)
     : backend_(backend::create_backend()), cfg_(cfg) {
-    backend_->initialize(model_path, {1, 6, cfg_.input_height, cfg_.input_width});
+    const std::vector<int64_t> expected_shape{1, 6, cfg_.input_height, cfg_.input_width};
+    backend_->initialize(model_path, expected_shape);
+    const auto kind = backend::validate_model_io(backend_->get_io_contract(), expected_shape, model_path.string());
+    if (kind != backend::ModelKind::Scorer) {
+        throw std::runtime_error(model_path.string() + ": expected Scorer model with output (score)");
+    }
 }
 
 PoseScorer::PoseScorer(std::unique_ptr<backend::InferenceBackend> backend, const ScorerConfig &cfg)
@@ -49,7 +54,13 @@ std::vector<float> PoseScorer::score(const std::vector<Eigen::Matrix4f> &poses, 
     backend_->run_inference(tensor_A, tensor_B, shape);
 
     // Read score_logit (B,)
-    const auto out_shape = backend_->get_output_shape(0);
+    if (backend_->get_output_count() != 1) {
+        throw std::runtime_error("PoseScorer: model must produce 1 output (score)");
+    }
+    const std::vector<int64_t> expected_output{static_cast<int64_t>(B)};
+    if (backend_->get_output_shape(0) != expected_output) {
+        throw std::runtime_error("PoseScorer: unexpected output shape; expected score (N,)");
+    }
     std::vector<float> scores(static_cast<size_t>(B));
     backend_->get_output_data(0, scores.data(), scores.size());
     return scores;

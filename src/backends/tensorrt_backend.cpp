@@ -1,7 +1,7 @@
-#include <backends/tensorrt_backend.hpp>
-
 #include <NvInfer.h>
 #include <NvOnnxParser.h>
+#include <algorithm>
+#include <backends/tensorrt_backend.hpp>
 #include <cstdio>
 #include <cstdlib>
 #include <cuda_runtime_api.h>
@@ -9,6 +9,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace foundationpose::backend {
@@ -34,6 +35,7 @@ struct TensorRtBackend::Impl {
     std::vector<std::vector<float>> output_host;          // host-side output copies
     std::vector<std::vector<int64_t>> output_base_shapes; // -1 marks the batch dim
     std::vector<size_t> output_indices;
+    ModelIOContract contract;
 
     std::string input_a_name;
     std::string input_b_name;
@@ -157,15 +159,50 @@ std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &mo
     }
     impl_->context.reset(impl_->engine->createExecutionContext());
 
-    // Allocate device buffers sized for the MAX profile batch.
-    // Engine dims still carry -1 on dynamic axes — substitute max_batch.
+    // Inspect and validate engine I/O before allocating device buffers.
     const int n_bindings = impl_->engine->getNbIOTensors();
-    impl_->device_buffers.resize(static_cast<size_t>(n_bindings), nullptr);
+    impl_->device_buffers.assign(static_cast<size_t>(n_bindings), nullptr);
     impl_->binding_names.resize(static_cast<size_t>(n_bindings));
     impl_->output_indices.clear();
     impl_->output_base_shapes.clear();
     impl_->output_host.clear();
+    impl_->contract = {};
 
+    std::vector<nvinfer1::Dims> binding_dims(static_cast<size_t>(n_bindings));
+    for (int i = 0; i < n_bindings; ++i) {
+        const size_t idx = static_cast<size_t>(i);
+        const char *name = impl_->engine->getIOTensorName(i);
+        impl_->binding_names[idx] = name;
+        binding_dims[idx] = impl_->engine->getTensorShape(name);
+
+        TensorContract tensor;
+        tensor.name = name;
+        tensor.is_float32 = impl_->engine->getTensorDataType(name) == nvinfer1::DataType::kFLOAT;
+        tensor.shape.assign(binding_dims[idx].d, binding_dims[idx].d + binding_dims[idx].nbDims);
+
+        if (impl_->engine->getTensorIOMode(name) == nvinfer1::TensorIOMode::kOUTPUT) {
+            impl_->contract.outputs.push_back(tensor);
+            impl_->output_indices.push_back(idx);
+            impl_->output_base_shapes.push_back(std::move(tensor.shape));
+        } else {
+            impl_->contract.inputs.push_back(std::move(tensor));
+        }
+    }
+    validate_model_io(impl_->contract, input_shape, model_path.string());
+
+    for (size_t i = 0; i < impl_->binding_names.size(); ++i) {
+        if (impl_->binding_names[i] == "A") {
+            impl_->input_a_name = impl_->binding_names[i];
+        } else if (impl_->binding_names[i] == "B") {
+            impl_->input_b_name = impl_->binding_names[i];
+        }
+    }
+    if (impl_->input_a_name.empty() || impl_->input_b_name.empty()) {
+        throw std::runtime_error("TensorRT: expected inputs named A and B");
+    }
+
+    // Allocate device buffers sized for the MAX profile batch.
+    // Engine dims still carry -1 on dynamic axes — substitute max_batch.
     const int64_t max_batch = impl_->max_batch;
     auto max_elems = [max_batch](const nvinfer1::Dims &dims) {
         size_t n = 1;
@@ -176,54 +213,39 @@ std::vector<int64_t> TensorRtBackend::initialize(const std::filesystem::path &mo
         return n;
     };
 
-    int input_seen = 0;
     for (int i = 0; i < n_bindings; ++i) {
-        const char *name = impl_->engine->getIOTensorName(i);
-        impl_->binding_names[static_cast<size_t>(i)] = name;
-        auto dims = impl_->engine->getTensorShape(name);
-        const size_t n = max_elems(dims);
+        const size_t n = max_elems(binding_dims[static_cast<size_t>(i)]);
         if (cudaMalloc(&impl_->device_buffers[static_cast<size_t>(i)], n * sizeof(float)) != cudaSuccess) {
             throw std::runtime_error("TensorRT: cudaMalloc failed");
         }
-
-        if (impl_->engine->getTensorIOMode(name) == nvinfer1::TensorIOMode::kOUTPUT) {
-            impl_->output_indices.push_back(static_cast<size_t>(i));
-            std::vector<int64_t> shape(static_cast<size_t>(dims.nbDims));
-            for (int d = 0; d < dims.nbDims; ++d) {
-                shape[static_cast<size_t>(d)] = dims.d[d];
-            }
-            impl_->output_base_shapes.push_back(shape);
-            impl_->output_host.emplace_back(n, 0.f);
-        } else if (input_seen == 0) {
-            impl_->input_a_name = name;
-            ++input_seen;
-        } else if (input_seen == 1) {
-            impl_->input_b_name = name;
-            ++input_seen;
-        }
     }
-    if (input_seen < 2) {
-        throw std::runtime_error("TensorRT: expected at least 2 inputs (A, B)");
+    for (const size_t binding : impl_->output_indices) {
+        impl_->output_host.emplace_back(max_elems(binding_dims[binding]), 0.f);
     }
 
-    // Return input shape from first input tensor
-    const char *in0_name = impl_->engine->getIOTensorName(0);
-    auto in_dims = impl_->engine->getTensorShape(in0_name);
-    std::vector<int64_t> in_shape(in_dims.nbDims);
-    for (int d = 0; d < in_dims.nbDims; ++d) {
-        in_shape[static_cast<size_t>(d)] = in_dims.d[d];
-    }
-    return in_shape;
+    return impl_->contract.inputs.front().shape;
 }
 
 void TensorRtBackend::run_inference(std::span<const float> input_A, std::span<const float> input_B,
                                     const std::vector<int64_t> &input_shape) {
+    if (!impl_->context || impl_->contract.inputs.size() != 2) {
+        throw std::runtime_error("TensorRT: run_inference called before initialize");
+    }
     if (input_shape.size() != 4) {
         throw std::runtime_error("TensorRT: input_shape must be {B,C,H,W}");
     }
     const int64_t batch = input_shape[0];
     if (batch < impl_->min_batch || batch > impl_->max_batch) {
         throw std::runtime_error("TensorRT: batch outside profile range");
+    }
+    const auto &model_input = impl_->contract.inputs.front().shape;
+    if (input_shape[1] != model_input[1] || input_shape[2] != model_input[2] || input_shape[3] != model_input[3]) {
+        throw std::invalid_argument("TensorRT: input_shape does not match model contract");
+    }
+    const size_t expected = static_cast<size_t>(batch) * static_cast<size_t>(input_shape[1]) *
+                            static_cast<size_t>(input_shape[2]) * static_cast<size_t>(input_shape[3]);
+    if (input_A.size() != expected || input_B.size() != expected) {
+        throw std::invalid_argument("TensorRT: input tensor size does not match input_shape");
     }
 
     nvinfer1::Dims dims;
@@ -237,8 +259,8 @@ void TensorRtBackend::run_inference(std::span<const float> input_A, std::span<co
     }
     impl_->last_batch = batch;
 
-    size_t input_a_idx = 0;
-    size_t input_b_idx = 0;
+    size_t input_a_idx = impl_->binding_names.size();
+    size_t input_b_idx = impl_->binding_names.size();
     for (size_t i = 0; i < impl_->binding_names.size(); ++i) {
         if (impl_->binding_names[i] == impl_->input_a_name) {
             input_a_idx = i;
@@ -246,6 +268,9 @@ void TensorRtBackend::run_inference(std::span<const float> input_A, std::span<co
         if (impl_->binding_names[i] == impl_->input_b_name) {
             input_b_idx = i;
         }
+    }
+    if (input_a_idx == impl_->binding_names.size() || input_b_idx == impl_->binding_names.size()) {
+        throw std::runtime_error("TensorRT: input bindings not found");
     }
     if (cudaMemcpy(impl_->device_buffers[input_a_idx], input_A.data(), input_A.size_bytes(), cudaMemcpyHostToDevice) !=
             cudaSuccess ||
@@ -269,6 +294,9 @@ void TensorRtBackend::run_inference(std::span<const float> input_A, std::span<co
         for (const auto v : shape) {
             n *= static_cast<size_t>(v);
         }
+        if (n > impl_->output_host[oi].size()) {
+            throw std::runtime_error("TensorRT: output exceeds allocated host buffer");
+        }
         if (cudaMemcpy(impl_->output_host[oi].data(), impl_->device_buffers[binding], n * sizeof(float),
                        cudaMemcpyDeviceToHost) != cudaSuccess) {
             throw std::runtime_error("TensorRT: D2H copy failed");
@@ -279,6 +307,17 @@ void TensorRtBackend::run_inference(std::span<const float> input_A, std::span<co
 size_t TensorRtBackend::get_output_count() const { return impl_->output_host.size(); }
 
 void TensorRtBackend::get_output_data(size_t output_index, float *data, size_t size) {
+    const auto shape = get_output_shape(output_index);
+    size_t elems = 1;
+    for (const int64_t dim : shape) {
+        if (dim < 0) {
+            throw std::runtime_error("TensorRT: output has unresolved dynamic shape dimension");
+        }
+        elems *= static_cast<size_t>(dim);
+    }
+    if (size > elems) {
+        throw std::out_of_range("TensorRT: requested output size exceeds tensor element count");
+    }
     const auto &src = impl_->output_host.at(output_index);
     std::copy(src.begin(), src.begin() + static_cast<ptrdiff_t>(size), data);
 }
@@ -292,6 +331,8 @@ std::vector<int64_t> TensorRtBackend::get_output_shape(size_t output_index) cons
     }
     return shape;
 }
+
+ModelIOContract TensorRtBackend::get_io_contract() const { return impl_->contract; }
 
 std::unique_ptr<InferenceBackend> create_tensorrt_backend() { return std::make_unique<TensorRtBackend>(); }
 

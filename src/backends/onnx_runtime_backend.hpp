@@ -1,12 +1,10 @@
 #pragma once
 
-#include <foundationpose/backends/inference_backend.hpp>
-
-#include <onnxruntime_cxx_api.h>
-
 #include <cstdint>
 #include <filesystem>
+#include <foundationpose/backends/inference_backend.hpp>
 #include <memory>
+#include <onnxruntime_cxx_api.h>
 #include <span>
 #include <string>
 #include <vector>
@@ -27,6 +25,7 @@ class OnnxRuntimeBackend final : public InferenceBackend {
     [[nodiscard]] size_t get_output_count() const override;
     void get_output_data(size_t output_index, float *data, size_t size) override;
     [[nodiscard]] std::vector<int64_t> get_output_shape(size_t output_index) const override;
+    [[nodiscard]] ModelIOContract get_io_contract() const override { return contract_; }
     [[nodiscard]] std::string get_backend_name() const override { return "ONNXRuntime"; }
 
   private:
@@ -35,6 +34,7 @@ class OnnxRuntimeBackend final : public InferenceBackend {
     std::unique_ptr<Ort::Session> session_;
     Ort::MemoryInfo memory_info_;
 
+    ModelIOContract contract_;
     std::vector<std::string> input_names_;
     std::vector<std::string> output_names_;
     std::vector<const char *> input_name_ptrs_;

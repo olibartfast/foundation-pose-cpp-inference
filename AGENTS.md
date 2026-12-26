@@ -16,6 +16,85 @@ This project implements the full FoundationPose pipeline in C++, enabling real-t
 - **Headless Rendering:** Uses EGL for offscreen OpenGL rendering of the object mesh at various candidate poses.
 - **Backend Agnostic:** Strategy pattern allows switching between ONNX Runtime and TensorRT.
 
+### Global Pipeline Contract
+The global FoundationPose pipeline is a **serial two-model cascade, not an ensemble**:
+RefineNet iteratively refines candidate poses, then ScoreNet ranks refined candidates
+during registration only. ScoreNet scores are used only for `argmax` selection and
+are not fed back into RefineNet. Tracking runs RefineNet only (no ScoreNet, no mask).
+There is no single combined ONNX for the global pipeline; `FoundationPoseEstimator`
+orchestrates the two separately exported models plus C++ depth preprocessing, EGL
+rendering/cropping, pose composition, and candidate selection.
+
+- **Global inputs:**
+  - `register_pose(rgb, depth, mask, K)`: RGB frame, float32 depth in metres,
+    first-frame object mask, camera intrinsics `K`, mesh + estimator config.
+  - `track(rgb, depth, K)`: RGB frame, float32 depth in metres, camera intrinsics `K`,
+    mesh + estimator config, previous frame pose.
+- **Intermediate handoff:** RefineNet consumes `A` (rendered) and `B` (observed)
+  6-channel crops `(B,6,160,160)` and outputs `trans (B,3)`, `rot (B,3)`. C++ applies
+  them as egocentric deltas (`new_pose = delta_pose @ old_pose`), renders/warps new
+  `A`/`B` crops at the refined poses, and feeds them to ScoreNet, which outputs
+  `score (B,)` for candidate ranking only.
+- **Global final output:** one 4×4 object-in-camera pose (`Eigen::Matrix4f`) in the
+  original mesh coordinate frame.
+
+```mermaid
+flowchart TD
+    subgraph REG["register_pose() — first frame"]
+        GIN["Global inputs:<br/>rgb, depth, mask, K, mesh + config"]
+        PRE["Depth preprocessing<br/>erode + bilateral"]
+        TRANS["Mask-bbox translation estimate<br/>+ rotation grid → N candidate poses (N,4,4)"]
+        REF["RefineNet × 5 iterations<br/>inputs: A, B (N,6,160,160) float32<br/>outputs: trans (N,3), rot (N,3)"]
+        POSE["C++ pose update<br/>new_pose = delta_pose @ old_pose<br/>refined poses (N,4,4)"]
+        SCORE["ScoreNet<br/>inputs: A, B (N,6,160,160) float32 at refined poses<br/>output: score (N,)"]
+        ARG["argmax(score)<br/>scores not fed back to RefineNet"]
+        OUT["Global final output:<br/>4×4 object-in-camera pose<br/>original mesh coordinates"]
+
+        GIN --> PRE --> TRANS --> REF
+        REF -->|"trans, rot deltas"| POSE
+        POSE -->|"new A/B crops"| SCORE
+        SCORE -->|"score (N,) — ranking only"| ARG --> OUT
+    end
+
+    subgraph TRK["track() — subsequent frames"]
+        TIN["Global inputs:<br/>rgb, depth, K, mesh + config<br/>+ previous frame pose"]
+        TREF["RefineNet × 2 iterations (B=1)<br/>no ScoreNet, no mask"]
+        TOUT["Global final output:<br/>4×4 object-in-camera pose"]
+        TIN --> TREF --> TOUT
+    end
+```
+
+- **Per-model I/O contract (enforced at load time by both backends):**
+  - Inputs, in order: `A`, `B` — float32, `(B,6,160,160)`, dynamic batch `B`.
+  - RefineNet outputs, in order: `trans`, `rot` — float32, `(B,3)`, dynamic batch.
+  - ScoreNet output: `score` — float32, `(B,)`, dynamic batch.
+  - See `README.md` § "Global pipeline contract", "Model I/O contract" and
+    `validate_model_io()` in `include/foundationpose/backends/inference_backend.hpp`.
+
+### Pose Output and Downstream Usage
+- **Output convention:** `T_cam_obj` is a 4×4 object-in-camera pose `[R t; 0 1]`
+  mapping original mesh coordinates to camera coordinates (`p_cam = R*p_mesh + t`);
+  camera frame is `+X` right, `+Y` down, `+Z` forward, translation in metres.
+  Pose files are 4×4 row-major whitespace-separated text (ground truth uses the same).
+- **`inference_app`:** single-frame `register_pose()`, saves `--output` (default
+  `pose.txt`).
+- **`demo_app` (6D tracking):** register frame 0 with mask, then `track()` per frame;
+  writes `ob_in_cam/<frame>.txt`, projects bbox corners/XYZ axes with `K`, optional
+  GT error stats and `--dual-view` rendered mesh video.
+- **`overlay_app` (AR overlay):** sequence mode consumes `--poses-dir/<stem>.txt`
+  matching `--rgb-dir` frames, renders textured/untextured mesh at the pose with the
+  same `K`, alpha-blends (`--blend`), optionally occludes with `--depth-dir`
+  (`--depth-tol`), supports `--mesh-scale` virtual objects, `--inset-original`, and
+  single-pose `--video --pose`; inference/mask not needed at overlay time.
+- **`deploy/ycbv_scene_demo.py`:** runs `inference_app` per object/mask, uses poses for
+  error stats and renders GT/Ours via `overlay_app --untextured` into
+  `Observation | GT | Ours` panels. **`deploy/ycbv_accuracy.py`:** one-frame probe
+  comparing translation (cm) and rotation (deg, symmetry-aware) with GT.
+- **Other consumers:** compose with user camera extrinsics (`T_base_obj = T_base_cam @
+  T_cam_obj`) for robot/base frames; for recentered renderer meshes use
+  `T_cam_centered = T_cam_obj @ T(+mesh.center)` (demo converters center meshes at
+  origin).
+
 ## Architecture & Technology Stack
 
 ### Main Components
@@ -67,19 +146,21 @@ torch.onnx.export(
     refiner, (A, B), "refiner.onnx",
     input_names=["A", "B"],
     output_names=["trans", "rot"],
-    dynamic_axes={"A": {0: "B"}, "B": {0: "B"}},
+    dynamic_axes={"A": {0: "B"}, "B": {0: "B"}, "trans": {0: "B"}, "rot": {0: "B"}},
 )
 
 # Export ScoreNet
 torch.onnx.export(
     scorer, (A, B), "scorer.onnx",
     input_names=["A", "B"],
-    output_names=["score_logit"],
-    dynamic_axes={"A": {0: "B"}, "B": {0: "B"}},
+    output_names=["score"],
+    dynamic_axes={"A": {0: "B"}, "B": {0: "B"}, "score": {0: "B"}},
 )
 ```
 
 Both models expect `A` and `B` as `(B, 6, 160, 160)` float32 tensors (RGB + pose-relative XYZ).
+The exported input/output names, order, dtypes, shapes, and dynamic batch dimensions are
+validated by the C++ backends at load time.
 
 ## Building and Running
 
