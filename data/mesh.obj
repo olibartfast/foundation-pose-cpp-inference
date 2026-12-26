@@ -1,5 +1,5 @@
 # Integration-test sample fixture; see data/README.md for provenance.
-# Source: copied from rt-6d-pose/models/wallet/mesh.obj (procedural-fallback wallet, metres).
+# Procedural-fallback wallet proxy: trimesh box 0.13x0.10x0.03 m, 3x loop-subdivided (386v/768f), metres.
 # https://github.com/mikedh/trimesh
 mtllib material.mtl
 usemtl material_0
