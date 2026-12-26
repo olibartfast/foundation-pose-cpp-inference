@@ -11,5 +11,7 @@ build-trt/
 **/*.jpg
 **/*.ply
 **/*.obj
-!data/mesh.obj
 weights/
+/data/*
+!/data/README.md
+!/data/mesh.obj

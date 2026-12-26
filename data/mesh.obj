@@ -1,5 +1,5 @@
 # Integration-test sample fixture; see data/README.md for provenance.
-# Procedural-fallback wallet proxy: trimesh box 0.13x0.10x0.03 m, 3x loop-subdivided (386v/768f), metres.
+# Procedural wallet proxy: 0.13x0.10x0.03 m box loop-subdivided 3x -> ~0.115x0.087x0.026 m extents, 386v/768f.
 # https://github.com/mikedh/trimesh
 mtllib material.mtl
 usemtl material_0

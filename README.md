@@ -66,16 +66,20 @@ weights/
 Each checkpoint folder also includes a `config.yml` used by `--refiner-config` / `--scorer-config`.
 
 ### 2. Export to ONNX
-A template script is provided in [`deploy/export_onnx.py`](deploy/export_onnx.py). Copy this script into your **[FoundationPose repository](https://github.com/NVlabs/FoundationPose)** (to access the model definitions) and run:
+Use [`deploy/export_onnx.py`](deploy/export_onnx.py) from the repository root. It
+imports the model definitions from your local **[FoundationPose repository](https://github.com/NVlabs/FoundationPose)**
+read-only and writes both ONNX files to `data/`:
 
 ```bash
-# In the FoundationPose repo:
-python export_onnx.py \
-  --refiner_weights /path/to/weights/refiner/model_best.pth \
-  --scorer_weights /path/to/weights/scorer/model_best.pth
+python3 deploy/export_onnx.py \
+  --fp_repo /path/to/FoundationPose \
+  --refiner_weights /path/to/weights/2023-10-28-18-33-37/model_best.pth \
+  --scorer_weights /path/to/weights/2024-01-11-20-02-45/model_best.pth \
+  --out_dir data
 ```
 
-Finally, move the generated `.onnx` files to your `data/` directory or update your runtime arguments.
+This writes `data/refiner.onnx` and `data/scorer.onnx` and verifies ONNX/torch
+parity for batch sizes 1 and 3.
 
 ---
 
@@ -304,6 +308,19 @@ cd build && ctest --output-on-failure
 ```
 
 Tests live in `tests/unit/`, `tests/integration/`, and `tests/benchmark/`.
+
+### Integration test data
+
+`integration_tests` uses sample files under `data/` (working directory is the
+repository root). `data/mesh.obj` is committed; the other files are git-ignored
+and the integration test skips gracefully when they are absent:
+
+| File(s) | How to obtain |
+|---|---|
+| `data/refiner.onnx`, `data/scorer.onnx` | Export with [`deploy/export_onnx.py`](deploy/export_onnx.py); see [Deployment & Model Export](#deployment--model-export) |
+| `data/rgb.png`, `data/depth.png`, `data/mask.png` | `python3 deploy/gen_sample_data.py` |
+
+Run `python3 deploy/gen_sample_data.py` to generate the PNGs; it prints the matching camera intrinsics. Once the models and PNGs are in `data/`, run `ctest --output-on-failure` (or `./build/integration_tests`) to exercise the real-ONNX tests and the `register_pose()` → `track()` sample-data test. See [`data/README.md`](data/README.md) for the fixture details.
 
 ---
 

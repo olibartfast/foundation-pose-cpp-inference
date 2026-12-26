@@ -1,31 +1,51 @@
 # `data/`
 
-Committed sample fixture:
+Only `mesh.obj` and this file are committed. Everything else here (models,
+generated images, demo scenes, datasets, downloaded archives) is git-ignored.
 
 ## `mesh.obj`
 
-- **What it is:** A small procedurally generated wallet proxy mesh used only as
-  sample geometry for
-  `tests/integration/integration_test_foundation_pose.cpp`
-  (`RegisterAndTrackOnSampleData`). It is not part of FoundationPose, the
-  pretrained checkpoints, or a public benchmark dataset, and it is not a scan
-  of a real wallet.
-- **How it was generated:** In an internal companion prototype repository
-  (`rt-6d-pose`, not published and not required to understand or use this
-  repo), a box of `0.13 x 0.10 x 0.03` metres was created with
-  `trimesh.creation.box(...)` and loop-subdivided three times, producing
-  386 vertices / 768 faces. It was exported to Wavefront OBJ by `trimesh`
-  (hence the `# https://github.com/mikedh/trimesh` header) and marked
-  `provenance: procedural-fallback` in that project's `model.yaml`
-  (placeholder scale/dimensions, units metres).
-- **Copy history:** Imported into this repo in commit `e14f5d0` per
-  `specs/2026-10-12-export-integration/plan.md` `[T-4]`; the geometry is
-  unchanged, with only the two-line provenance comment prepended to the OBJ
-  header.
-- **Companion files:** The OBJ references `material.mtl` / `material_0`, but
-  those material/texture files are not committed; only geometry is needed by
-  the integration test.
+A procedurally generated, wallet-sized proxy used by the
+`RegisterAndTrackOnSampleData` integration test. It is not a scan of a real
+object, and it does not come from FoundationPose, its checkpoints, or a
+benchmark dataset.
 
-Other files under `data/` (`refiner.onnx`, `scorer.onnx`, generated PNGs, demo
-scenes, datasets) are git-ignored runtime/download artefacts; see `README.md`
-and `deploy/gen_sample_data.py`.
+| Property | Value |
+|---|---|
+| Units | metres |
+| Extents | ≈ 0.115 × 0.087 × 0.026 m (actual: 0.11492432 × 0.08693168 × 0.02607950 m) |
+| Size | 386 vertices, 768 faces |
+| Shape | Smooth, rounded box after loop subdivision |
+
+To reproduce the geometry:
+
+```python
+import trimesh
+
+box = trimesh.creation.box((0.13, 0.10, 0.03))
+mesh = box.subdivide_loop(iterations=3)  # smooths and shrinks the box
+```
+
+The input box was `0.13 × 0.10 × 0.03 m`; the committed mesh is the subdivided
+result, about 12% smaller per axis. Use the actual mesh extents, not the input
+box dimensions, for scale or diameter calculations.
+
+The OBJ references a `material.mtl` that is intentionally not committed; the
+loader ignores the missing material library and still loads the geometry. The
+integration test only needs the geometry.
+
+## Files needed by the integration test
+
+The test is skipped if any of these are missing.
+
+| File | Source |
+|---|---|
+| `refiner.onnx`, `scorer.onnx` | [`deploy/export_onnx.py`](../deploy/export_onnx.py); see the [main README](../README.md) |
+| `rgb.png`, `depth.png`, `mask.png` | `python3 deploy/gen_sample_data.py` |
+
+For demo scenes and datasets, see the [main README](../README.md).
+
+## License
+
+The repository currently has no `LICENSE` file, so reuse terms for this
+fixture are not stated.
