@@ -14,6 +14,12 @@ Eigen::Matrix4f centered_pose_to_original(const Eigen::Matrix4f &pose_centered, 
     return pose_centered * tf_to_center;
 }
 
+Eigen::Matrix4f original_pose_to_centered(const Eigen::Matrix4f &pose_original, const Eigen::Vector3f &mesh_center) {
+    Eigen::Matrix4f tf_to_centered = Eigen::Matrix4f::Identity();
+    tf_to_centered.topRightCorner<3, 1>() = mesh_center;
+    return pose_original * tf_to_centered;
+}
+
 FoundationPoseEstimator::FoundationPoseEstimator(const std::filesystem::path &refiner_model,
                                                  const std::filesystem::path &scorer_model,
                                                  const std::filesystem::path &mesh_file, const EstimatorConfig &cfg)

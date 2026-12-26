@@ -5,6 +5,7 @@
 //     `--depth-dir` for depth-aware occlusion) using textured rendering.
 
 #include <foundationpose/config.hpp>
+#include <foundationpose/foundation_pose_estimator.hpp>
 #include <foundationpose/mesh.hpp>
 #include <foundationpose/renderer.hpp>
 
@@ -307,8 +308,6 @@ int main(int argc, char **argv) {
         }
         // load_mesh shifts vertices by -mesh.center; pose files are expressed in
         // the original mesh frame, so convert file/native poses for rendering.
-        Eigen::Matrix4f to_centered = Eigen::Matrix4f::Identity();
-        to_centered.topRightCorner<3, 1>() = mesh.center;
         foundationpose::Intrinsics K = load_intrinsics(cam_k_path, fx, fy, cx, cy);
 
         std::vector<cv::Mat> rgb_pool;
@@ -420,7 +419,8 @@ int main(int argc, char **argv) {
                                                  .toRotationMatrix();
                 pose.topRightCorner<3, 1>() = Eigen::Vector3f{0.f, 0.f, 0.5f};
             }
-            const Eigen::Matrix4f render_pose = pose_from_file ? pose * to_centered : pose;
+            const Eigen::Matrix4f render_pose =
+                pose_from_file ? foundationpose::original_pose_to_centered(pose, mesh.center) : pose;
 
             std::vector<cv::Mat> rgb_renders;
             std::vector<cv::Mat> xyz_renders;

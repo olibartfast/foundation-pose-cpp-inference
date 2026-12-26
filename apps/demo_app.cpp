@@ -517,9 +517,8 @@ int main(int argc, char **argv) {
                         view_renderer = std::make_unique<foundationpose::Renderer>(rgb.cols, rgb.rows);
                         view_renderer->upload_mesh(mesh_for_viz, true);
                     }
-                    Eigen::Matrix4f to_centered = Eigen::Matrix4f::Identity();
-                    to_centered.topRightCorner<3, 1>() = mesh_for_viz.center;
-                    const Eigen::Matrix4f pose_centered = pose * to_centered;
+                    const Eigen::Matrix4f pose_centered =
+                        foundationpose::original_pose_to_centered(pose, mesh_for_viz.center);
                     std::vector<cv::Mat> rgb_renders;
                     std::vector<cv::Mat> xyz_renders;
                     view_renderer->render_batch({pose_centered}, K, rgb_renders, xyz_renders);

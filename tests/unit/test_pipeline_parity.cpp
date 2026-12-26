@@ -152,6 +152,25 @@ TEST(CenterTransformParity, MapsCenteredPoseBackToOriginalMeshCoordinates) {
     EXPECT_TRUE(got.isApprox(expected, 1e-5f));
 }
 
+TEST(CenterTransformParity, OriginalToCenteredRoundTripsAndMatchesRenderer) {
+    const Eigen::Vector3f center{0.5f, -1.f, 2.f};
+    const Eigen::Matrix4f pose_centered = pose_from_rot_trans(rot_z_deg(45.f), {0.7f, -0.2f, 1.5f});
+    const Eigen::Matrix4f pose_original = centered_pose_to_original(pose_centered, center);
+
+    const Eigen::Matrix4f round_trip = original_pose_to_centered(pose_original, center);
+    EXPECT_TRUE(round_trip.isApprox(pose_centered, 1e-5f));
+
+    // The renderer uploads centered vertices; applying the original-frame pose
+    // directly (the old overlay_app bug) would translate by R*center.
+    const Eigen::Vector3f v_centered{0.1f, 0.2f, 0.3f};
+    const Eigen::Vector3f v_original = v_centered + center;
+    const Eigen::Matrix4f render_pose = original_pose_to_centered(pose_original, center);
+    const Eigen::Vector3f got = render_pose.topLeftCorner<3, 3>() * v_centered + render_pose.topRightCorner<3, 1>();
+    const Eigen::Vector3f expected =
+        pose_original.topLeftCorner<3, 3>() * v_original + pose_original.topRightCorner<3, 1>();
+    EXPECT_TRUE(got.isApprox(expected, 1e-5f));
+}
+
 // --- Upstream box_3d crop window transform ---
 
 TEST(CropTransformParity, Box3dCentresAndScalesCrop) {

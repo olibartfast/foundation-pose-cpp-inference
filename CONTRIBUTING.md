@@ -28,11 +28,11 @@ This repository uses trunk-based development (TBD): `main` is the single trunk a
    cmake --build build --target run_tests
    pre-commit run --all-files   # clang-format + cppcheck
    ```
-   Run `clang-tidy` where configured and include both disabled and enabled paths when changing flagged behavior. There are currently no CI workflows configured, so local verification is the quality gate; do not bypass failing checks or hooks.
+   Run `clang-tidy` where configured and include both disabled and enabled paths when changing flagged behavior. The GitHub Actions workflow (`.github/workflows/ci.yml`) runs configure/build/`ctest` and Python syntax checks, but local verification remains the quality gate; do not bypass failing checks or hooks.
 
 4. **Re-sync if the branch lives beyond a day.** Bring in the current `origin/main`, resolve conflicts file by file, and rerun affected checks. Do not merge another in-progress branch to pick up its work.
 
-5. **Integrate through the approved path.** Push only the explicit short-lived branch ref when authorized, open a pull request when review is required, and review the full diff against current trunk. The repository currently has no branch protection (unavailable on the current GitHub plan for this private repository) and no automated CI; direct integration into `main` is allowed only after the same local verification. Keep one small change per trunk commit (prefer squash-merging PRs) and respect any future merge-queue or required-check policy.
+5. **Integrate through the approved path.** Push only the explicit short-lived branch ref when authorized, open a pull request when review is required, and review the full diff against current trunk. The repository currently has no branch protection (unavailable on the current GitHub plan for this private repository); the CI workflow reports checks but does not enforce merges, so direct integration into `main` is allowed only after the same local verification. Keep one small change per trunk commit (prefer squash-merging PRs) and respect any future merge-queue or required-check policy.
 
 6. **Validate trunk, then clean up.** Confirm the resulting trunk commit is green; if trunk breaks, fix it or use `git revert` on the offending commit rather than stacking unrelated work. Delete the change branch after confirmed integration and authorized cleanup; start follow-up work from a fresh branch off current trunk.
 

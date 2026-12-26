@@ -21,6 +21,13 @@ namespace foundationpose {
 Eigen::Matrix4f centered_pose_to_original(const Eigen::Matrix4f &pose_centered, const Eigen::Vector3f &mesh_center);
 
 /**
+ * Convert an original-mesh-frame pose (as returned by register_pose()/track())
+ * to the centered-mesh frame expected by Renderer:
+ * pose_original @ T(+mesh_center).
+ */
+Eigen::Matrix4f original_pose_to_centered(const Eigen::Matrix4f &pose_original, const Eigen::Vector3f &mesh_center);
+
+/**
  * Top-level 6DoF pose estimator.
  *
  * Usage:
