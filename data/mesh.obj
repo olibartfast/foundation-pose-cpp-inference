@@ -1,3 +1,5 @@
+# Integration-test sample fixture; see data/README.md for provenance.
+# Source: copied from rt-6d-pose/models/wallet/mesh.obj (procedural-fallback wallet, metres).
 # https://github.com/mikedh/trimesh
 mtllib material.mtl
 usemtl material_0
